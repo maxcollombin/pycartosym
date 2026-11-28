@@ -767,6 +767,24 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         return result
 
     @classmethod
+    def _graphics_from_array(cls, arr_expr) -> list | None:
+        """Extract the graphics of an array expression (``[ Dot {...}, ... ]``).
+
+        Returns ``None`` when *arr_expr* is not an array.
+        """
+        if not isinstance(arr_expr, CartoSymCSSGrammar.ArrayExprContext):
+            return None
+        exp_arr = arr_expr.expArray()
+        if exp_arr is None:
+            return None
+        elements = []
+        for elem_expr in cls._collect_array_elements(exp_arr.arrayElements()):
+            elem_ei = cls._find_exp_instance(elem_expr)
+            if elem_ei is not None:
+                elements.append(cls._extract_element_from_instance(elem_ei))
+        return elements
+
+    @classmethod
     def _extract_elements_from_antlr(cls, expr_ctx) -> list:
         """Extract marker/label elements from an ANTLR ExpressionContext.
 
@@ -798,19 +816,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             if pa is None:
                 continue
             if pa.lhValue().getText() == "elements":
-                # Get the array expression
-                arr_expr = pa.expression()
-                if not isinstance(arr_expr, CartoSymCSSGrammar.ArrayExprContext):
+                elements = cls._graphics_from_array(pa.expression())
+                if elements is None:
                     continue
-                exp_arr = arr_expr.expArray()
-                if exp_arr is None:
-                    continue
-                arr_elems = exp_arr.arrayElements()
-                elements = []
-                for elem_expr in cls._collect_array_elements(arr_elems):
-                    elem_ei = cls._find_exp_instance(elem_expr)
-                    if elem_ei is not None:
-                        elements.append(cls._extract_element_from_instance(elem_ei))
                 return elements
         return []
 
@@ -1213,12 +1221,15 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             input_stream = expr_ctx.start.getInputStream()
             prop_value = input_stream.getText(start, stop)
 
-            # Detect nested object patterns: plain {…}, ClassName{…}, ClassName(…)
+            # Detect nested object patterns: plain {…}, ClassName{…}, ClassName(…),
+            # and arrays […] (of graphics, in `marker.elements: [ Dot {…} ]`).
             # This prevents inner properties (e.g. image: inside Image{…}) from
             # being collected as separate top-level assignments.
             stripped = prop_value.strip()
-            is_object = (stripped.startswith("{") and stripped.endswith("}")) or bool(
-                re.match(r"[A-Za-z_]\w*\s*[{(]", stripped)
+            is_object = (
+                (stripped.startswith("{") and stripped.endswith("}"))
+                or (stripped.startswith("[") and stripped.endswith("]"))
+                or bool(re.match(r"[A-Za-z_]\w*\s*[{(]", stripped))
             )
             self._in_object_assignment_stack.append(is_object)
 
@@ -1383,9 +1394,31 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         if prop_name.startswith("vendor.") and prop_name.count(".") >= 2:
             setattr(symbolizer, prop_name, _vendor_value(prop_value, expr_ctx))
             return
+        # marker.elements: [ ... ] / label.elements: [ ... ] — set only the
+        # elements of the marker or label (alter: true)
+        if prop_name in ("marker.elements", "label.elements"):
+            graphics = self._graphics_from_array(expr_ctx)
+            if graphics is None:
+                logger.warning("%s: not an array of graphics, ignored", prop_name)
+                return
+            for el in graphics:  # Transform2D forbids the private _expr_ctx
+                _coerce_transform(el)
+            model = ModelMarker if prop_name == "marker.elements" else ModelLabel
+            setattr(
+                symbolizer,
+                prop_name.split(".")[0],
+                model(alter=True, elements=graphics),
+            )
+            return
         # Handle dot notation properties like fill.color, stroke.width
         if "." in prop_name:
             parts = prop_name.split(".")
+            if len(parts) != 2 or parts[0].lower() not in (
+                "fill",
+                "stroke",
+                "colorchannels",
+            ):
+                logger.warning("unknown symbolizer property %r, ignored", prop_name)
             if len(parts) == 2:
                 obj_name, attr_name = parts
                 if obj_name.lower() == "fill":

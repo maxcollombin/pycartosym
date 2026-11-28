@@ -327,12 +327,7 @@ def expression_to_json(expression: Any) -> Any:
                 return str(expr)
 
         full_property = get_full_property(expression)
-        # Top-level prefix check for sysId
-        top_level = full_property.split(".", 1)[0]
-        if (
-            top_level in ["viz", "vis", "dataLayer", "capabilities"]
-            or full_property in _FEATURE_SYSIDS
-        ):
+        if _is_system_name(full_property):
             return {"sysId": full_property}
         else:
             return {"property": full_property}
@@ -574,16 +569,18 @@ _FEATURE_SYSIDS = frozenset(
 )
 
 
+_SYSTEM_ROOTS = frozenset({"viz", "vis", "visualization", "dataLayer", "capabilities"})
+
+
 def _is_system_name(name: str) -> bool:
     """Whether a dotted/bare *name* is a CartoSym system identifier.
 
-    ``viz``/``vis``/``dataLayer``/``capabilities`` match by prefix;
-    ``feature`` only for its defined members (``feature.pass`` included), so a
-    data property that merely starts with ``feature`` stays a property.
+    The first segment decides for ``viz``/``visualization`` (and ``vis``),
+    ``dataLayer`` and ``capabilities``, so a property that merely starts with
+    the same letters (``visible``, ``dataLayerName``) stays a property;
+    ``feature`` only for its defined members (``feature.pass`` included).
     """
-    return name in _FEATURE_SYSIDS or name.startswith(
-        ("viz", "vis", "dataLayer", "capabilities")
-    )
+    return name in _FEATURE_SYSIDS or name.split(".", 1)[0] in _SYSTEM_ROOTS
 
 
 def _map_system_property(prop: str) -> str:

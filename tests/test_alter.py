@@ -265,6 +265,58 @@ R
         assert any("marker.elements[0]" in r.message for r in caplog.records)
 
 
+class TestMarkerAndLabelElementsMember:
+    """``marker.elements: [...]`` / ``label.elements: [...]`` set only the elements."""
+
+    def _symbolizer(self, cscss):
+        from pycartosym import Converter
+
+        return Converter().cscss_to_csjson(cscss)["stylingRules"][0]["symbolizer"]
+
+    def test_label_elements(self, caplog):
+        import logging
+
+        with caplog.at_level(logging.WARNING):
+            style = CartoSymParser().parse_string_to_pydantic(
+                "Places { label.elements: [ Text { text: name } ]; }"
+            )
+        sym = style.to_dict()["stylingRules"][0]["symbolizer"]
+        assert sym == {
+            "label": {
+                "alter": True,
+                "elements": [{"type": "Text", "text": {"property": "name"}}],
+            }
+        }
+        assert not caplog.records  # the Text's own `text` is not a rule property
+
+    def test_marker_elements(self):
+        sym = self._symbolizer("Places { marker.elements: [ Dot { size: 3 px } ]; }")
+        assert sym == {
+            "marker": {"alter": True, "elements": [{"type": "Dot", "size": {"px": 3}}]}
+        }
+
+    def test_written_back_as_member_assignments(self):
+        from pycartosym import Converter
+
+        converter = Converter()
+        for cscss in (
+            "Places { label.elements: [ Text { text: name } ]; }",
+            "Places { marker.elements: [ Dot { size: 3 px } ]; }",
+            "Places { label.elements: []; }",
+        ):
+            csjson = converter.cscss_to_csjson(cscss)
+            written = converter.csjson_to_cscss(csjson)
+            assert ".elements:" in written
+            assert converter.cscss_to_csjson(written) == csjson
+
+    def test_unknown_member_warns(self, caplog):
+        import logging
+
+        with caplog.at_level(logging.WARNING):
+            CartoSymParser().parse_string_to_pydantic("Places { marker.opacity: 0.5; }")
+        assert any("marker.opacity" in r.message for r in caplog.records)
+
+
 class TestIndexedUpdatesThatCannotBeWritten:
     """An indexed marker update that CS-JSON cannot hold is reported."""
 

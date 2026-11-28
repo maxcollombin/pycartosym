@@ -1419,6 +1419,8 @@ class AstToPydanticConverter:
             from .models.symbolizers import Label as PydanticLabel
 
             label_data = {}
+            if getattr(ast_label, "alter", None) is not None:
+                label_data["alter"] = ast_label.alter
             # Position and opacity at label level
             if hasattr(ast_label, "position") and ast_label.position is not None:
                 label_data["position"] = ast_label.position
