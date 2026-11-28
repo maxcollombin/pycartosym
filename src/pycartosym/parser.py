@@ -1096,19 +1096,34 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         effective_sym = (
             explicit_symbolizer if explicit_symbolizer is not None else symbolizer_obj
         )
-        if pending and effective_sym.marker is None:
-            # Use the first (and typically only) indexed override
-            for idx, el_props in sorted(pending.items()):
-                from .models.symbolizers import Marker as PydanticMarker
-
-                if "type" not in el_props:
-                    el_type = self._inherited_marker_element_type(idx)
-                    if el_type is not None:
-                        el_props = {"type": el_type, **el_props}
-                effective_sym.marker = PydanticMarker(
-                    alter=True, elements={"index": idx, "value": el_props}
+        if pending and effective_sym.marker is not None:
+            for idx in sorted(pending):
+                logger.warning(
+                    "marker.elements[%d]: the rule also sets the whole marker; "
+                    "the update of the element is ignored",
+                    idx,
                 )
-                break
+            self._pending_marker_element_assignments = {}
+        elif pending:
+            # CS-JSON has one {index, value} object per marker: the first
+            # indexed update is kept, the others are reported.
+            idx, *others = sorted(pending)
+            el_props = pending[idx]
+            from .models.symbolizers import Marker as PydanticMarker
+
+            if "type" not in el_props:
+                el_type = self._inherited_marker_element_type(idx)
+                if el_type is not None:
+                    el_props = {"type": el_type, **el_props}
+            effective_sym.marker = PydanticMarker(
+                alter=True, elements={"index": idx, "value": el_props}
+            )
+            for other in others:
+                logger.warning(
+                    "marker.elements[%d]: only one element of the marker can be "
+                    "updated per rule in CS-JSON; this update is ignored",
+                    other,
+                )
             self._pending_marker_element_assignments = {}
         # Comments on the lines before the rule's properties describe its symbolizer
         sym_comments = [
