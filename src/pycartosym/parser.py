@@ -1382,17 +1382,17 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         # marker.elements: [ ... ] / label.elements: [ ... ] — set only the
         # elements of the marker or label (alter: true)
         if prop_name in ("marker.elements", "label.elements"):
-            elements = self._graphics_from_array(expr_ctx)
-            if elements is None:
+            graphics = self._graphics_from_array(expr_ctx)
+            if graphics is None:
                 logger.warning("%s: not an array of graphics, ignored", prop_name)
                 return
-            for el in elements:  # Transform2D forbids the private _expr_ctx
+            for el in graphics:  # Transform2D forbids the private _expr_ctx
                 _coerce_transform(el)
             model = ModelMarker if prop_name == "marker.elements" else ModelLabel
             setattr(
                 symbolizer,
                 prop_name.split(".")[0],
-                model(alter=True, elements=elements),
+                model(alter=True, elements=graphics),
             )
             return
         # Handle dot notation properties like fill.color, stroke.width
