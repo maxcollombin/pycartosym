@@ -263,3 +263,31 @@ R
                 "R { [a = 1] { marker.elements[0]: 5; } }"
             )
         assert any("marker.elements[0]" in r.message for r in caplog.records)
+
+
+class TestIndexedUpdatesThatCannotBeWritten:
+    """An indexed marker update that CS-JSON cannot hold is reported."""
+
+    def _warnings(self, caplog, cscss):
+        import logging
+
+        with caplog.at_level(logging.WARNING):
+            CartoSymParser().parse_string_to_pydantic(cscss)
+        return [r.message for r in caplog.records]
+
+    def test_second_update_in_the_same_rule(self, caplog):
+        messages = self._warnings(
+            caplog,
+            "R { marker: { elements: [ Dot { color: blue }, Dot { color: green } ] };"
+            " [a = 1] { marker.elements[0].color: red;"
+            " marker.elements[1].color: red; } }",
+        )
+        assert any("marker.elements[1]" in m for m in messages)
+
+    def test_update_next_to_a_whole_marker(self, caplog):
+        messages = self._warnings(
+            caplog,
+            "R { [a = 1] { marker: { elements: [ Dot { color: blue } ] };"
+            " marker.elements[0].color: red; } }",
+        )
+        assert any("marker.elements[0]" in m for m in messages)
