@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
 ### Added
 
 - CLI: `--strict` exits with status 6 when the conversion reports a warning (a value dropped or not converted), so a script can tell a lossy conversion from a clean one; the output is still written. The README lists the exit statuses.
@@ -278,7 +280,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `Font` accepts `color`, `opacity` and `outline`, as the CartoSym-JSON schema defines.
 
-[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...HEAD
+[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/maxcollombin/pycartosym/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/maxcollombin/pycartosym/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/maxcollombin/pycartosym/compare/v0.6.4...v0.6.5
