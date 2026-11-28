@@ -1,0 +1,1 @@
+CLI: `--validate` checks CartoSym-CSS output too (it reads it back), and refuses a target it cannot check (SLD/SE, MapLibre); it did nothing for them without saying so. It also checks output printed with `--print`.
