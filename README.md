@@ -47,38 +47,46 @@ project's `.venv` with `source .venv/bin/activate`.
 ## Usage
 
 ```bash
-# Format auto-detected from the file extensions where that's unambiguous
+# Convert (`convert` is the default command, so `cartosym convert IN -o OUT` is the same).
+# Formats come from the file extensions; a .json or .xml input is recognised
+# from its content.
 cartosym <input-file> -o <output-file>
 
-# Explicit target format (needed for the SLD dialects and MapLibre,
-# since a plain .sld/.json extension can't disambiguate those)
-cartosym --to-format <sld|sld:1.0.0|sld:geoserver|maplibre|cscss|csjson> <input-file> -o <output-file>
+# Without -o (or with -o -), the result goes to stdout; .cscss <-> .cs.json by default
+cartosym <input-file>
 
-# Display structure info for a CSCSS file, without converting it
-cartosym parse <input-file>
+# Explicit formats: -f/--from and -t/--to (also --from-format/--to-format)
+cartosym <input-file> -t <sld|sld:1.0.0|sld:geoserver|maplibre|cscss|csjson> -o <output-file>
 
-# Validate a .cscss or .cs.json file against the grammar/JSON schema
-cartosym validate <input-file>
+# From stdin (the format is recognised from the content)
+cat style.cscss | cartosym - -t maplibre
+
+# Several files into a folder (-t names the target format)
+cartosym styles/*.cscss -t csjson -o out/
+
+# Check .cscss files against the grammar and .cs.json files against the schema
+cartosym validate <file> [<file> ...]
 
 # Fail (exit status 6) when the conversion drops or cannot convert something;
 # the warnings say what, and the output is still written
-cartosym --strict <input-file> -o <output-file>
+cartosym <input-file> -o <output-file> --strict
 
-# Full option and format reference
+# Full option and format reference (also: python -m pycartosym --help)
 cartosym --help
+cartosym convert --help
 ```
 
 Exit statuses: 0 success, 1 usage, 2 file not found, 3 invalid input (or output with
 `--validate`), 4 unsupported conversion, 5 a construct the target format cannot express,
-6 warnings with `--strict`.
+6 warnings with `--strict`. With several inputs, the highest status of them.
 
 A few concrete conversions, using the files under [`examples/`](https://github.com/maxcollombin/pycartosym/tree/main/examples/)
 (`examples/sld/` for SLD/SE):
 
 ```bash
 cartosym examples/0-basic.cscss -o out.cs.json
-cartosym examples/13-vector-point-circle.cscss --to-format sld -o out.sld
-cartosym examples/sld/1-polygon-fill-stroke.sld --to-format maplibre -o out.json
+cartosym examples/13-vector-point-circle.cscss -t sld -o out.sld
+cartosym examples/sld/1-polygon-fill-stroke.sld -t maplibre -o out.json
 ```
 
 ## Python API
