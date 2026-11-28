@@ -186,6 +186,8 @@ class TestValidateJson:
             "valid": True,
             "file": str(EXAMPLES / "0-basic.cscss"),
             "format": "cscss",
+            "metadata": 0,
+            "stylingRules": 1,
         }
 
     def test_invalid_cscss_reports_structured_errors(self, tmp_path: Path):
@@ -216,29 +218,29 @@ class TestValidateJson:
 
 class TestLogLevel:
     def test_log_level_works_after_subcommand(self):
-        r = run("parse", str(EXAMPLES / "0-basic.cscss"), "--log-level", "DEBUG")
+        r = run("validate", str(EXAMPLES / "0-basic.cscss"), "--log-level", "DEBUG")
         assert r.returncode == 0
         assert "DEBUG" in r.stderr or "INFO" in r.stderr
 
     def test_quiet_overrides_log_level(self):
-        r = run("parse", str(EXAMPLES / "0-basic.cscss"), "--log-level", "DEBUG", "-q")
+        r = run(
+            "validate", str(EXAMPLES / "0-basic.cscss"), "--log-level", "DEBUG", "-q"
+        )
         assert r.returncode == 0
         assert r.stderr == ""
         assert r.stdout == ""
 
     def test_log_level_before_subcommand_is_recognised(self):
-        r = run("--log-level", "DEBUG", "parse", str(EXAMPLES / "0-basic.cscss"))
+        r = run("--log-level", "DEBUG", "validate", str(EXAMPLES / "0-basic.cscss"))
         assert r.returncode == 0
         assert "DEBUG" in r.stderr or "INFO" in r.stderr
 
-    def test_output_flag_before_subcommand_still_dispatches_to_subcommand_parser(self):
-        # -o isn't a valid flag on the subcommand parser, but the pre-detection
-        # heuristic must still recognise "validate" as the subcommand (not
-        # "unused.json") so argparse reports *that* usage error, not a
-        # confusing misinterpretation of the convert-mode path.
+    def test_convert_option_before_a_command_name_is_a_usage_error(self):
+        # `-o` belongs to `convert` (the default command), so "validate" is
+        # read as an input file of `convert`, among several: a usage error.
         r = run("-o", "unused.json", "validate", str(EXAMPLES / "0-basic.cscss"))
         assert r.returncode == 1  # usage, not "file not found"
-        assert "invalid choice: 'unused.json'" in r.stderr
+        assert not Path(ROOT / "unused.json").exists()
 
 
 class TestCliFixes:
@@ -283,3 +285,98 @@ class TestCliFixes:
         assert run(str(EXAMPLES / "0-basic.cscss"), "-o", str(src)).returncode == 0
         r = run(str(src), "--print", "--validate")
         assert r.returncode == 0, r.stderr
+
+
+class TestCommands:
+    BASIC = str(EXAMPLES / "0-basic.cscss")
+
+    def test_convert_command_equals_the_default(self):
+        explicit = run("convert", self.BASIC)
+        default = run(self.BASIC)
+        assert explicit.returncode == default.returncode == 0
+        assert explicit.stdout == default.stdout
+
+    def test_help_lists_the_commands(self):
+        r = run("--help")
+        assert "convert" in r.stdout and "validate" in r.stdout
+        assert "parse" not in r.stdout  # deprecated alias, not listed
+
+    def test_stdout_without_output(self):
+        r = run(self.BASIC)
+        assert r.returncode == 0
+        assert '"stylingRules"' in r.stdout
+
+    def test_dash_output_is_stdout(self):
+        r = run(self.BASIC, "-o", "-")
+        assert r.returncode == 0
+        assert '"stylingRules"' in r.stdout
+        assert not (ROOT / "-").exists()
+
+    def test_stdin_input_is_recognised_from_its_content(self):
+        source = (EXAMPLES / "0-basic.cscss").read_text(encoding="utf-8")
+        r = run("-", "-t", "csjson", input=source)
+        assert r.returncode == 0, r.stderr
+        assert '"stylingRules"' in r.stdout
+
+    def test_short_and_long_format_options(self):
+        short = run(self.BASIC, "-f", "cscss", "-t", "csjson")
+        long = run(self.BASIC, "--from-format", "cscss", "--to-format", "csjson")
+        alias = run(self.BASIC, "--from", "cscss", "--to", "csjson")
+        assert short.stdout == long.stdout == alias.stdout != ""
+
+    def test_json_input_recognised_from_its_content(self, tmp_path: Path):
+        csjson = tmp_path / "style.json"
+        assert run(self.BASIC, "-o", str(tmp_path / "x.cs.json")).returncode == 0
+        csjson.write_text((tmp_path / "x.cs.json").read_text(encoding="utf-8"))
+        r = run(str(csjson))  # CartoSym-JSON → CartoSym-CSS on stdout
+        assert r.returncode == 0, r.stderr
+        assert "{" in r.stdout and '"stylingRules"' not in r.stdout
+
+    def test_several_inputs_into_a_folder(self, tmp_path: Path):
+        out = tmp_path / "out"
+        second = tmp_path / "second.cscss"
+        second.write_text("L { fill: { color: red }; }\n", encoding="utf-8")
+        r = run(self.BASIC, str(second), "-t", "csjson", "-o", f"{out}/")
+        assert r.returncode == 0, r.stderr
+        assert sorted(p.name for p in out.iterdir()) == [
+            "0-basic.cs.json",
+            "second.cs.json",
+        ]
+
+    def test_several_inputs_need_a_folder_and_a_target(self, tmp_path: Path):
+        assert run(self.BASIC, self.BASIC).returncode == 1
+        assert run(self.BASIC, self.BASIC, "-o", f"{tmp_path}/").returncode == 1
+
+    def test_batch_exit_status_is_the_worst(self, tmp_path: Path):
+        r = run(self.BASIC, "missing.cscss", "-t", "csjson", "-o", f"{tmp_path}/")
+        assert r.returncode == 2
+        assert (tmp_path / "0-basic.cs.json").exists()
+
+    def test_parse_is_a_deprecated_alias_of_validate(self):
+        r = run("parse", self.BASIC)
+        assert r.returncode == 0
+        assert "deprecated" in r.stderr
+        assert "styling rule" in r.stdout
+
+    def test_validate_several_files(self, tmp_path: Path):
+        bad = tmp_path / "bad.cscss"
+        bad.write_text("Fill {\n  color: ;\n}\n", encoding="utf-8")
+        r = run("validate", self.BASIC, str(bad))
+        assert r.returncode == 3
+        assert "valid CSCSS" in r.stdout
+
+    def test_python_dash_m(self):
+        r = subprocess.run(
+            [sys.executable, "-m", "pycartosym", "--version"],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
+        assert r.returncode == 0
+        assert r.stdout.startswith("pycartosym ")
+
+    def test_main_takes_argv(self, capsys):
+        from pycartosym.cli import main
+
+        assert main([self.BASIC, "-t", "csjson"]) == 0
+        assert '"stylingRules"' in capsys.readouterr().out

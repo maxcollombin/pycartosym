@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- CLI: `cartosym convert` names the conversion command, which stays the default (`cartosym IN -o OUT` still works); `cartosym --help` lists the commands.
+- CLI: several inputs convert into a folder (`cartosym *.cscss -t csjson -o out/`); `validate` checks several files. The exit status is the highest of the files.
+- CLI: `-` reads the input from stdin; a `.json` or `.xml` input (and stdin) is recognised from its content (CartoSym-JSON, MapLibre, SLD/SE, else CartoSym-CSS).
+- CLI: `-f`/`--from` and `-t`/`--to`, short forms of `--from-format` and `--to-format`.
+- `python -m pycartosym` runs the CLI, and `pycartosym.cli.main()` takes the argument list.
+
+### Changed
+
+- CLI: without `-o` (or with `-o -`), the result is printed to stdout, as with `--print`; it was an error. `--print` now only adds stdout when writing a file.
+- CLI: `validate` on a CartoSym-CSS file also gives the number of metadata entries and styling rules (`--json`: `metadata`, `stylingRules`).
+
+### Deprecated
+
+- CLI: `cartosym parse` is an alias of `cartosym validate` and warns; it will be removed in a later minor release.
+
 ### Fixed
 
 - CLI: an unknown option or a bad argument exits with status 1 (usage); it exited with argparse's 2, the status of a missing file.

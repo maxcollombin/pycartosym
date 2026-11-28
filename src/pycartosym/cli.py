@@ -1,11 +1,19 @@
-"""Command-line interface for CartoSym Transcoder."""
+"""Command-line interface for CartoSym Transcoder.
+
+``cartosym convert`` (the default command, so ``cartosym IN -o OUT`` works)
+and ``cartosym validate``; ``parse`` is a deprecated alias of ``validate``.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 import sys
+import tempfile
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
 
@@ -18,31 +26,45 @@ from .cli_style import (
     error,
     format_syntax_errors,
     hint,
-    info,
     set_quiet,
     success,
+    warn,
 )
 from .converter import Converter
 from .exceptions import CartoSymSyntaxError
 from .parser import CartoSymParser
 
-# When no target is given, --print picks the "other" text encoding.
-_PRINT_DEFAULT_TARGET = {"cscss": "csjson", "csjson": "cscss"}
+# When no target is given and the output is stdout, convert to the "other"
+# text encoding.
+_DEFAULT_TARGET = {"cscss": "csjson", "csjson": "cscss"}
 
-# Subcommands that are dispatched explicitly (not the default conversion path)
-_SUBCOMMANDS = frozenset({"parse", "validate"})
+_COMMANDS = ("convert", "validate", "parse")
 
-# Common flags that consume a following token as their value — needed so the
-# subcommand pre-detection below (which runs before argparse parses anything)
-# doesn't mistake a flag's value for the subcommand name or the input file.
-_VALUE_FLAGS = frozenset(
-    {"--log-level", "-o", "--output", "--from-format", "--to-format"}
-)
+# Options valid before the command name, and those of them that take a value:
+# needed to find where the command name is (or would be) in argv.
+_GLOBAL_FLAGS = frozenset({"-q", "--quiet", "--log-level"})
+_GLOBAL_VALUE_FLAGS = frozenset({"--log-level"})
 
 _LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 _SLD_FORMATS = ["sld", "sld:1.0.0", "sld:1.1.0", "sld:geoserver"]
 _ALL_FORMATS = ["cscss", "csjson", *_SLD_FORMATS, "maplibre"]
+
+# File extension written for each target format (batch conversion into a folder).
+_EXTENSIONS = {
+    "cscss": ".cscss",
+    "csjson": ".cs.json",
+    "maplibre": ".maplibre.json",
+    **dict.fromkeys(_SLD_FORMATS, ".sld"),
+}
+# Suffixes removed from an input name to build the output name.
+_KNOWN_SUFFIXES = (".cs.json", ".maplibre.json", ".cscss", ".sld", ".se", ".json")
+
+# Output formats that `--validate` can check: CS-JSON against the bundled
+# schema, CartoSym-CSS by reading it back with the grammar.
+_VALIDATED_FORMATS = ("csjson", "cscss")
+
+_STDIO = Path("-")
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -56,23 +78,23 @@ class _ArgumentParser(argparse.ArgumentParser):
         self.exit(ExitCode.USAGE, f"{self.prog}: error: {message}\n")
 
 
-def _leading_positionals(argv: list[str]) -> list[str]:
-    """Return *argv* tokens that aren't flags or a flag's value.
+def _with_default_command(argv: list[str]) -> list[str]:
+    """Insert ``convert`` where the command name is missing.
 
-    A value-taking flag (e.g. ``--log-level DEBUG``) consumes the token
-    right after it, which would otherwise be mistaken for a positional.
+    ``cartosym IN -o OUT`` is ``cartosym convert IN -o OUT``. Global options
+    (``-q``, ``--log-level X``) may come before the command name.
     """
-    positionals = []
-    skip_next = False
-    for token in argv:
-        if skip_next:
-            skip_next = False
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        name = token.split("=", 1)[0]
+        if name in _GLOBAL_FLAGS:
+            i += 2 if token in _GLOBAL_VALUE_FLAGS else 1
             continue
-        if token.startswith("-"):
-            skip_next = token in _VALUE_FLAGS
-            continue
-        positionals.append(token)
-    return positionals
+        if token in _COMMANDS or token in ("-h", "--help", "--version"):
+            return argv
+        return [*argv[:i], "convert", *argv[i:]]
+    return argv
 
 
 def _tolerate_console_encoding() -> None:
@@ -87,41 +109,35 @@ def _tolerate_console_encoding() -> None:
             reconfigure(errors="replace")
 
 
-def main() -> int:
-    """Run the CLI entry point."""
-    _tolerate_console_encoding()
-    # Pre-detect whether a named subcommand is being used so that argparse
-    # doesn't confuse a file path for a subcommand name (or vice-versa).
-    positionals = _leading_positionals(sys.argv[1:])
-    is_subcommand = bool(positionals) and positionals[0] in _SUBCOMMANDS
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI.
 
-    parser = _create_subcommand_parser() if is_subcommand else _create_convert_parser()
-    args = parser.parse_args()
-    quiet = getattr(args, "quiet", False)
-    set_quiet(quiet)
+    Args:
+        argv: The arguments, without the program name; ``sys.argv[1:]`` if
+            omitted.
+
+    Returns:
+        The process exit status (:class:`ExitCode`).
+    """
+    _tolerate_console_encoding()
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    parser = _create_parser()
+    if not tokens:
+        parser.print_help()
+        return ExitCode.USAGE
+    args = parser.parse_args(_with_default_command(tokens))
+    set_quiet(args.quiet)
     # The CLI owns the process's logging: library modules call basicConfig
     # at INFO, which is noise here. force=True so this wins regardless of
-    # import order. Default WARNING; `parse --log-level` can lower it,
-    # `--quiet` always pins it back up.
-    log_level = "WARNING" if quiet else (getattr(args, "log_level", None) or "WARNING")
+    # import order. Default WARNING; --quiet pins it there.
+    log_level = "WARNING" if args.quiet else (args.log_level or "WARNING")
     logging.basicConfig(
         level=getattr(logging, log_level),
         format="%(levelname)s: %(message)s",
         force=True,
     )
-
     try:
-        if is_subcommand:
-            if args.command == "parse":
-                return parse_command(args)
-            if args.command == "validate":
-                return validate_command(args)
-            parser.print_help()
-            return ExitCode.USAGE
-        if getattr(args, "input_file", None) is None:
-            parser.print_help()
-            return ExitCode.USAGE
-        return convert_command(args)
+        return int(args.func(args))
     except FileNotFoundError as e:
         error(f"file not found: {e.filename or e}")
         return ExitCode.NOT_FOUND
@@ -130,68 +146,80 @@ def main() -> int:
         return ExitCode.USAGE
 
 
-def create_argument_parser() -> argparse.ArgumentParser:
-    """Return the default (conversion) argument parser."""
-    return _create_convert_parser()
+def _global_options(*, suppress: bool) -> _ArgumentParser:
+    """Options accepted both before and after the command name.
 
-
-def _add_common_flags(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--version", action="version", version=f"pycartosym {__version__}"
-    )
-    parser.add_argument(
+    The copy given to the commands uses ``SUPPRESS`` defaults so that a value
+    given before the command name is not reset by the command's parser.
+    """
+    options = _ArgumentParser(add_help=False)
+    options.add_argument(
         "-q",
         "--quiet",
         action="store_true",
+        default=argparse.SUPPRESS if suppress else False,
         help="Suppress progress output; only warnings and errors are shown",
     )
-    parser.add_argument(
+    options.add_argument(
         "--log-level",
         type=str.upper,
         choices=_LOG_LEVELS,
-        default=None,
-        help="Set the logging level (default: WARNING; overridden to WARNING "
-        "by --quiet)",
+        default=argparse.SUPPRESS if suppress else None,
+        help="Set the logging level, in any case (default: WARNING; "
+        "--quiet sets WARNING)",
     )
+    return options
 
 
-def _create_convert_parser() -> argparse.ArgumentParser:
-    """Parser for the default conversion mode: cartosym <input> -o <output>."""
-    parser = _ArgumentParser(
-        prog="cartosym",
-        description="CartoSym transcoder: convert between .cscss, .cs.json, SLD/SE "
-        "and MapLibre",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Examples:\n"
-            "  cartosym examples/0-basic.cscss -o output/0-basic.cs.json\n"
-            "  cartosym output/0-basic.cs.json -o output/0-basic.cscss\n"
-            "  cartosym examples/0-basic.cscss --print\n"
-            "\n"
-            "Other commands:\n"
-            "  cartosym parse <input>     Parse a CSCSS file\n"
-            "  cartosym validate <input>  Validate a .cscss or .cs.json file\n"
-        ),
-    )
-    _add_common_flags(parser)
+def _add_convert_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "input_file",
-        nargs="?",
+        "inputs",
+        nargs="+",
         type=Path,
-        default=None,
-        help="Input file to convert (.cscss, .cs.json, .sld)",
+        metavar="INPUT",
+        help="File(s) to convert (.cscss, .cs.json, .sld, .maplibre.json; a "
+        ".json or .xml file is recognised from its content), or - for stdin",
     )
     parser.add_argument(
-        "-o", "--output", type=Path, help="Output file (if omitted, use --print)"
+        "-o",
+        "--output",
+        metavar="OUTPUT",
+        help="Output file, or folder (existing, or ending with /) for several "
+        "inputs; stdout if omitted or -",
     )
     parser.add_argument(
-        "--validate", action="store_true", help="Validate the output after conversion"
+        "-f",
+        "--from",
+        "--from-format",
+        dest="from_format",
+        choices=_ALL_FORMATS,
+        help="Source format (default: from the file extension or content; a "
+        "plain '.sld' auto-detects SLD 1.0.0 vs 1.1.0)",
     )
     parser.add_argument(
-        "--print", action="store_true", help="Print the result to stdout"
+        "-t",
+        "--to",
+        "--to-format",
+        dest="to_format",
+        choices=_ALL_FORMATS,
+        help="Target format (default: from the output extension; to stdout, "
+        "the other text encoding: .cscss <-> .cs.json). 'sld' writes "
+        "1.1.0/SE, 'sld:1.0.0' pure OGC SLD 1.0.0, 'sld:geoserver' SLD 1.0.0 "
+        "with GeoServer <VendorOption>s",
     )
     parser.add_argument(
-        "--force", action="store_true", help="Overwrite the output file if it exists"
+        "--print",
+        action="store_true",
+        help="Also print the result to stdout when writing a file",
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="Overwrite an existing output file"
+    )
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="Check the output (CS-JSON against the schema, CartoSym-CSS by "
+        "reading it back)",
     )
     parser.add_argument(
         "--strict",
@@ -199,98 +227,85 @@ def _create_convert_parser() -> argparse.ArgumentParser:
         help="Exit with status 6 when the conversion reports a warning (a value "
         "dropped or not converted); the output is still written",
     )
-    parser.add_argument(
-        "--from-format",
-        choices=_ALL_FORMATS,
-        help="Source format (auto-detected from the file extension if omitted; "
-        "a plain '.sld' auto-detects SLD 1.0.0 vs 1.1.0)",
+    parser.set_defaults(func=convert_command)
+
+
+def _create_parser() -> argparse.ArgumentParser:
+    parser = _ArgumentParser(
+        prog="cartosym",
+        description="CartoSym transcoder: convert between CartoSym-CSS (.cscss), "
+        "CartoSym-JSON (.cs.json), SLD/SE and MapLibre",
+        parents=[_global_options(suppress=False)],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "'convert' is the default command:\n"
+            "  cartosym style.cscss -o style.cs.json\n"
+            "  cartosym style.cs.json            (prints CartoSym-CSS)\n"
+            "  cartosym style.cscss -t sld -o style.sld\n"
+            "  cartosym *.cscss -t csjson -o out/\n"
+            "  cat style.cscss | cartosym - -t maplibre\n"
+            "  cartosym validate style.cscss other.cs.json\n"
+        ),
     )
     parser.add_argument(
-        "--to-format",
-        choices=_ALL_FORMATS,
-        help="Target format (auto-detected from the file extension if omitted; "
-        "'sld' writes 1.1.0/SE, 'sld:1.0.0' pure OGC SLD 1.0.0, "
-        "'sld:geoserver' SLD 1.0.0 with GeoServer <VendorOption>s)",
+        "--version", action="version", version=f"pycartosym {__version__}"
     )
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    common = [_global_options(suppress=True)]
+
+    convert = commands.add_parser(
+        "convert",
+        help="Convert between formats (default command)",
+        description="Convert styles between formats.",
+        parents=common,
+    )
+    _add_convert_arguments(convert)
+
+    description = (
+        "Check CartoSym-CSS files against the grammar and CartoSym-JSON files "
+        "against the schema."
+    )
+    validate_parsers = [
+        commands.add_parser(
+            "validate",
+            help="Check .cscss / .cs.json files",
+            description=description,
+            parents=common,
+        ),
+        # Deprecated alias of `validate`; without `help` it is not listed.
+        commands.add_parser("parse", description=description, parents=common),
+    ]
+    for validate in validate_parsers:
+        validate.add_argument(
+            "inputs", nargs="+", type=Path, metavar="INPUT", help="File(s) to check"
+        )
+        validate.add_argument(
+            "--json",
+            action="store_true",
+            help="Print one machine-readable JSON object per file",
+        )
+        validate.set_defaults(func=validate_command)
     return parser
 
 
-def _create_subcommand_parser() -> argparse.ArgumentParser:
-    """Parser for named subcommands: cartosym parse|validate <input>."""
-    parser = _ArgumentParser(prog="cartosym", description="CartoSym transcoder")
-    _add_common_flags(parser)
-
-    subparsers = parser.add_subparsers(dest="command")
-
-    parse_parser = subparsers.add_parser(
-        "parse", help="Parse a CSCSS file and display info"
+def create_argument_parser() -> argparse.ArgumentParser:
+    """Return a parser of the ``convert`` arguments alone (for tests and tools)."""
+    parser = _ArgumentParser(
+        prog="cartosym convert", parents=[_global_options(suppress=False)]
     )
-    parse_parser.add_argument(
-        "input_file", type=Path, help="Input CartoSym CSS (.cscss) file to parse"
-    )
-    parse_parser.add_argument(
-        "-q",
-        "--quiet",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help=argparse.SUPPRESS,
-    )
-    parse_parser.add_argument(
-        "--log-level",
-        type=str.upper,
-        choices=_LOG_LEVELS,
-        default=argparse.SUPPRESS,
-        help=argparse.SUPPRESS,
-    )
-
-    validate_parser = subparsers.add_parser(
-        "validate", help="Validate a .cscss or .cs.json file"
-    )
-    validate_parser.add_argument(
-        "input_file", type=Path, help="File to validate (.cscss or .cs.json)"
-    )
-    validate_parser.add_argument(
-        "-q",
-        "--quiet",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help=argparse.SUPPRESS,
-    )
-    validate_parser.add_argument(
-        "--log-level",
-        type=str.upper,
-        choices=_LOG_LEVELS,
-        default=argparse.SUPPRESS,
-        help=argparse.SUPPRESS,
-    )
-    validate_parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as a single machine-readable JSON object",
-    )
-
+    _add_convert_arguments(parser)
     return parser
 
 
-def _check_cscss_syntax(path: Path) -> list[tuple[int, int, str]]:
-    """Return the syntax errors in the CSCSS file at *path* (empty if valid).
-
-    Used by ``validate`` only — ``convert`` no longer pre-checks with a
-    throwaway parse of its own; it lets its one real parse raise
-    :class:`CartoSymSyntaxError` and reports that instead (a second full
-    lex+parse of the same file used to run unconditionally before it).
-    """
-    try:
-        CartoSymParser().parse_file(path)
-    except CartoSymSyntaxError as e:
-        return e.error_tuples or []
-    return []
-
-
-def _report_syntax_errors(path: Path, errors: list[tuple[int, int, str]]) -> None:
+def _report_syntax_errors(
+    path: Path, errors: list[tuple[int, int, str]], source: str | None = None
+) -> None:
     error(f"{path}: {len(errors)} syntax error(s)")
-    source_lines = path.read_text(encoding="utf-8").splitlines()
-    sys.stderr.write(format_syntax_errors(errors, source_lines, str(path)) + "\n")
+    if source is None:
+        source = path.read_text(encoding="utf-8")
+    sys.stderr.write(
+        format_syntax_errors(errors, source.splitlines(), str(path)) + "\n"
+    )
 
 
 def _validate_csjson_instance(path: Path) -> str | None:
@@ -314,20 +329,6 @@ def _csjson_text_problem(text: str) -> str | None:
     return None
 
 
-def parse_command(args) -> int:
-    """Handle the ``parse`` command."""
-    parser = CartoSymParser(log_level=args.log_level or "WARNING")
-    if not args.input_file.exists():
-        error(f"file not found: {args.input_file}")
-        return ExitCode.NOT_FOUND
-    stylesheet = parser.parse_file(args.input_file)
-    n_rules = len(stylesheet.styling_rules.rules) if stylesheet.styling_rules else 0
-    n_meta = len(stylesheet.metadata)
-    success(f"parsed {args.input_file}")
-    info(f"  {n_meta} metadata entr(y/ies), {n_rules} styling rule(s)")
-    return ExitCode.OK
-
-
 def detect_format(path: Path) -> str | None:
     """Detect the format of a file from its extension."""
     name = path.name.lower()
@@ -342,14 +343,54 @@ def detect_format(path: Path) -> str | None:
     return None
 
 
-def _write_output(output: Path, text: str) -> None:
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(text, encoding="utf-8")
+def sniff_format(text: str) -> str | None:
+    """Detect the format of a style from its content.
+
+    A JSON object with ``"version": 8`` and ``layers`` is MapLibre, one with
+    ``stylingRules`` or ``metadata`` CartoSym-JSON; an XML document with an
+    SLD or SE root is SLD; anything else that is not JSON or XML is taken as
+    CartoSym-CSS.
+    """
+    head = text.lstrip("﻿ \t\r\n")
+    if head.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        if data.get("version") == 8 and "layers" in data:
+            return "maplibre"
+        if "stylingRules" in data or "metadata" in data:
+            return "csjson"
+        return None
+    if head.startswith("<"):
+        start = head[:4096]
+        if any(tag in start for tag in ("StyledLayerDescriptor", "FeatureTypeStyle")):
+            return "sld"
+        return None
+    return "cscss" if head else None
 
 
-# Output formats that `--validate` can check: CS-JSON against the bundled
-# schema, CartoSym-CSS by reading it back with the grammar.
-_VALIDATED_FORMATS = ("csjson", "cscss")
+def _input_format(path: Path, text: str | None) -> str | None:
+    """Return the format of *path* from its extension, else from *text*."""
+    by_name = None if path == _STDIO else detect_format(path)
+    if by_name is not None or text is None:
+        return by_name
+    return sniff_format(text)
+
+
+@contextmanager
+def _stdin_file(text: str, fmt: str) -> Iterator[Path]:
+    """Yield a temporary file holding *text*, read from stdin.
+
+    The conversion reads from a path (CartoSym-CSS includes are resolved
+    relative to it, so an included file is looked up from a temporary folder).
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / f"stdin{_EXTENSIONS.get(fmt, '.txt')}"
+        copy.write_text(text, encoding="utf-8")
+        yield copy
 
 
 def _output_problem(text: str, to_format: str) -> str | None:
@@ -364,44 +405,109 @@ def _output_problem(text: str, to_format: str) -> str | None:
     return None
 
 
-def convert_command(args) -> int:
-    """Handle the default conversion path, with format auto-detection."""
-    input_path: Path = args.input_file
+def _write_output(output: Path, text: str) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(text, encoding="utf-8")
 
-    if not input_path.exists():
+
+def _output_name(input_path: Path, to_format: str) -> str:
+    """Return the file name of *input_path* converted to *to_format*."""
+    name = "stdin" if input_path == _STDIO else input_path.name
+    for suffix in _KNOWN_SUFFIXES:
+        if name.lower().endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return name + _EXTENSIONS[to_format]
+
+
+def _is_folder(output: str | None) -> bool:
+    """Whether the ``-o`` value names a folder: an existing one, or ending with /."""
+    return output is not None and (
+        output.endswith(("/", os.sep)) or Path(output).is_dir()
+    )
+
+
+def convert_command(args: argparse.Namespace) -> int:
+    """Handle ``convert``: one input to a file or stdout, or several into a folder.
+
+    Returns the highest exit status of the inputs.
+    """
+    inputs: list[Path] = args.inputs
+    raw_output: str | None = None if args.output in (None, "-") else str(args.output)
+    if inputs.count(_STDIO) > 1:
+        error("stdin (-) can be read only once")
+        return ExitCode.USAGE
+    if len(inputs) > 1 or _is_folder(raw_output):
+        if raw_output is None or not _is_folder(raw_output):
+            error("several inputs need -o FOLDER")
+            return ExitCode.USAGE
+        if args.to_format is None:
+            error("converting into a folder needs -t/--to")
+            return ExitCode.USAGE
+        folder = Path(raw_output)
+        return max(
+            _convert_one(args, path, folder / _output_name(path, args.to_format))
+            for path in inputs
+        )
+    return _convert_one(
+        args, inputs[0], None if raw_output is None else Path(raw_output)
+    )
+
+
+def _convert_one(
+    args: argparse.Namespace, input_path: Path, output: Path | None
+) -> int:
+    """Convert *input_path* to *output* (stdout if None)."""
+    if input_path == _STDIO:
+        text: str | None = sys.stdin.read()
+    elif not input_path.exists():
         error(f"file not found: {input_path}")
         return ExitCode.NOT_FOUND
-
-    if not args.output and not args.print:
-        error("no destination: pass -o/--output or --print")
-        return ExitCode.USAGE
-
-    from_format = args.from_format or detect_format(input_path)
-    to_format = args.to_format or (detect_format(args.output) if args.output else None)
-    if from_format and not to_format and args.print and not args.output:
-        # `cartosym foo.cscss --print` — round-trip to the other text encoding.
-        to_format = _PRINT_DEFAULT_TARGET.get(from_format)
+    else:
+        text = None
+    if args.from_format is None and detect_format(input_path) is None and text is None:
+        text = input_path.read_text(encoding="utf-8")
+    from_format = args.from_format or _input_format(input_path, text)
+    to_format = args.to_format or (detect_format(output) if output else None)
+    if from_format and not to_format and output is None:
+        to_format = _DEFAULT_TARGET.get(from_format)
     if not from_format or not to_format:
-        error("could not determine the conversion")
+        error(f"{input_path}: could not determine the conversion")
         hint(
             f"from={from_format or '?'} to={to_format or '?'} — "
-            "pass --from-format / --to-format or use recognised extensions"
+            "pass -f/--from and -t/--to, or use recognised extensions"
         )
         return ExitCode.UNSUPPORTED
     if args.validate and to_format not in _VALIDATED_FORMATS:
         error(f"--validate checks CS-JSON and CartoSym-CSS output, not {to_format}")
         return ExitCode.USAGE
-    if args.output and args.output.exists() and not args.force:
-        error(f"{args.output} exists (use --force to overwrite)")
+    if output is not None and output.exists() and not args.force:
+        error(f"{output} exists (use --force to overwrite)")
         return ExitCode.USAGE
 
+    if input_path != _STDIO:
+        return _convert_file(
+            args, input_path, input_path, output, from_format, to_format
+        )
+    with _stdin_file(text or "", from_format) as source:
+        return _convert_file(args, input_path, source, output, from_format, to_format)
+
+
+def _convert_file(
+    args: argparse.Namespace,
+    input_path: Path,
+    source: Path,
+    output: Path | None,
+    from_format: str,
+    to_format: str,
+) -> int:
+    """Convert the readable file *source* (named *input_path* in messages)."""
     # CSCSS syntax is validated by the real parse inside _run_conversion
-    # itself (caught below) rather than a separate throwaway parse here —
-    # a cscss source used to get lexed and parsed twice unconditionally.
+    # itself (caught below) rather than a separate throwaway parse here.
     # SLD and MapLibre have no include: merge the included files for them.
     converter = Converter(inline_includes=to_format not in ("csjson", "cscss"))
     if from_format == "csjson":
-        problem = _validate_csjson_instance(input_path)
+        problem = _validate_csjson_instance(source)
         if problem is not None:
             error(f"{input_path}: {problem}")
             return ExitCode.INPUT_INVALID
@@ -410,12 +516,14 @@ def convert_command(args) -> int:
     if args.strict:
         logging.getLogger().addHandler(warnings)
     try:
-        output_str = _run_conversion(converter, args, from_format, to_format)
+        output_str = _run_conversion(converter, source, from_format, to_format)
     except CartoSymSyntaxError as e:
-        _report_syntax_errors(input_path, e.error_tuples or [])
+        _report_syntax_errors(
+            input_path, e.error_tuples or [], source.read_text(encoding="utf-8")
+        )
         return ExitCode.INPUT_INVALID
     except NotImplementedError as e:
-        error(f"{from_format} → {to_format}: {e}")
+        error(f"{input_path}: {from_format} → {to_format}: {e}")
         return ExitCode.TRANSCODE_GAP
     except _UnsupportedConversion:
         error(f"conversion from {from_format} to {to_format} is not supported yet")
@@ -424,26 +532,25 @@ def convert_command(args) -> int:
         error(f"file not found: {e.filename or e}")
         return ExitCode.NOT_FOUND
     except Exception as e:  # noqa: BLE001 - reported to the user
-        error(f"conversion failed: {e}")
+        error(f"{input_path}: conversion failed: {e}")
         return ExitCode.INPUT_INVALID
     finally:
         logging.getLogger().removeHandler(warnings)
 
-    if args.print:
+    if output is None or args.print:
         sys.stdout.write(output_str if output_str.endswith("\n") else output_str + "\n")
-    if args.output:
-        _write_output(args.output, output_str)
+    if output is not None:
+        _write_output(output, output_str)
     if args.validate:
         problem = _output_problem(output_str, to_format)
         if problem is not None:
-            error(f"output {args.output or '(stdout)'}: {problem}")
+            error(f"output {output or '(stdout)'}: {problem}")
             return ExitCode.INPUT_INVALID
-    if args.output:
-        success(f"{input_path} → {args.output}")
-    if args.strict:
-        if warnings.count:
-            error(f"--strict: the conversion reported {warnings.count} warning(s)")
-            return ExitCode.WARNINGS
+    if output is not None:
+        success(f"{input_path} → {output}")
+    if args.strict and warnings.count:
+        error(f"--strict: the conversion reported {warnings.count} warning(s)")
+        return ExitCode.WARNINGS
     return ExitCode.OK
 
 
@@ -463,16 +570,16 @@ class _UnsupportedConversion(Exception):
 
 
 def _run_conversion(
-    converter: Converter, args, from_format: str, to_format: str
+    converter: Converter, source: Path, from_format: str, to_format: str
 ) -> str:
     """Run the conversion and return the serialised output as a string."""
     if from_format == "cscss" and to_format == "csjson":
-        result = converter.cscss_to_csjson(args.input_file)
+        result = converter.cscss_to_csjson(source)
         return json.dumps(result, indent=2, ensure_ascii=False)
     if from_format == "csjson" and to_format == "cscss":
-        return converter.csjson_to_cscss(args.input_file)
+        return converter.csjson_to_cscss(source)
     if from_format == "csjson" and to_format == "csjson":
-        style = converter.csjson_to_style(args.input_file)
+        style = converter.csjson_to_style(source)
         return json.dumps(style.to_dict(), indent=2, ensure_ascii=False)
 
     from .codecs import get_codec
@@ -482,9 +589,9 @@ def _run_conversion(
     if not (src_codec and dst_codec and src_codec.reader and dst_codec.writer):
         raise _UnsupportedConversion
     if from_format == "cscss":  # honour the converter's include handling
-        style = converter.parser.parse_file_to_pydantic(args.input_file)
+        style = converter.parser.parse_file_to_pydantic(source)
     else:
-        style = src_codec.read(args.input_file)
+        style = src_codec.read(source)
     result = dst_codec.write(style)
     if isinstance(result, dict):
         return json.dumps(result, indent=2, ensure_ascii=False)
@@ -495,12 +602,15 @@ def _print_json(data: dict) -> None:
     sys.stdout.write(json.dumps(data) + "\n")
 
 
-def validate_command(args) -> int:
-    """Validate a CSCSS or CS-JSON file."""
-    input_path: Path = args.input_file
-    as_json: bool = args.json
-    path_str = str(input_path)
+def validate_command(args: argparse.Namespace) -> int:
+    """Handle ``validate``: check each input; return the highest exit status."""
+    if args.command == "parse":
+        warn("'cartosym parse' is deprecated, use 'cartosym validate'")
+    return max(_validate_one(path, args.json) for path in args.inputs)
 
+
+def _validate_one(input_path: Path, as_json: bool) -> int:
+    path_str = str(input_path)
     if not input_path.exists():
         if as_json:
             _print_json({"valid": False, "file": path_str, "error": "file not found"})
@@ -509,9 +619,13 @@ def validate_command(args) -> int:
         return ExitCode.NOT_FOUND
 
     fmt = detect_format(input_path)
+    if fmt is None and input_path.suffix.lower() in (".json", ".xml"):
+        fmt = sniff_format(input_path.read_text(encoding="utf-8"))
     if fmt == "cscss":
-        errors = _check_cscss_syntax(input_path)
-        if errors:
+        try:
+            stylesheet = CartoSymParser().parse_file(input_path)
+        except CartoSymSyntaxError as e:
+            errors = e.error_tuples or []
             if as_json:
                 _print_json(
                     {
@@ -527,10 +641,24 @@ def validate_command(args) -> int:
             else:
                 _report_syntax_errors(input_path, errors)
             return ExitCode.INPUT_INVALID
+        n_rules = len(stylesheet.styling_rules.rules) if stylesheet.styling_rules else 0
+        n_meta = len(stylesheet.metadata)
         if as_json:
-            _print_json({"valid": True, "file": path_str, "format": "cscss"})
+            _print_json(
+                {
+                    "valid": True,
+                    "file": path_str,
+                    "format": "cscss",
+                    "metadata": n_meta,
+                    "stylingRules": n_rules,
+                }
+            )
         else:
-            success(f"valid CSCSS: {input_path}")
+            success(
+                f"valid CSCSS: {input_path} "
+                f"({n_meta} metadata entr{'y' if n_meta == 1 else 'ies'}, "
+                f"{n_rules} styling rule{'' if n_rules == 1 else 's'})"
+            )
         return ExitCode.OK
     if fmt == "csjson":
         problem = _validate_csjson_instance(input_path)
