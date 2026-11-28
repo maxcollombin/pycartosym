@@ -4,6 +4,8 @@ Releases are published by `.github/workflows/publish.yml` using PyPI
 ["Trusted Publishing"](https://docs.pypi.org/trusted-publishers/) (OIDC) —
 no API token is stored as a repository secret.
 
+When to release and which version number to use: [RELEASING.md](RELEASING.md).
+
 ## One-time setup
 
 Do this once, before the first publish.
@@ -28,9 +30,9 @@ environment name `pypi` instead.
 ### 3. Create the two GitHub environments
 
 In the repo: **Settings → Environments**, create `testpypi` and `pypi`
-(names must match the trusted publisher config above exactly). Consider
-adding a required reviewer on `pypi` only, so a real release needs a
-manual approval click even after the workflow is triggered.
+(names must match the trusted publisher config above exactly). Add a
+required reviewer on `pypi` only: merging a version bump starts the
+publication, and that approval is the one manual step before PyPI.
 
 ## Publishing a dry run (TestPyPI)
 
@@ -48,11 +50,19 @@ run after a failed attempt requires bumping the version first.
 
 ## Publishing a real release
 
-1. Move the `[Unreleased]` entries of `CHANGELOG.md` under a new dated
-   version heading (Keep a Changelog format, validated in CI by
-   `uvx --from python-kacl kacl-cli verify`) and update the compare links
-   at the bottom, then bump `version` in `pyproject.toml`.
-2. **Before committing, verify `README.md` — PyPI's rendered
+Merging a version bump into `main` publishes it. On every push to `main` that
+changes `pyproject.toml`, the workflow reads `version`; if `vX.Y.Z` is not
+tagged yet, it builds the package, publishes it to PyPI once the `pypi`
+environment is approved, then creates the tag and the GitHub Release on that
+commit. Any other change to `pyproject.toml` (a dependency, a tool setting)
+publishes nothing.
+
+1. In a pull request: move the `[Unreleased]` entries of `CHANGELOG.md` under
+   a new heading `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog format, checked
+   in CI by `uvx --from python-kacl kacl-cli verify`; the workflow stops if
+   the heading is missing), update the compare links at the bottom, bump
+   `version` in `pyproject.toml` and run `uv lock`.
+2. **Before merging, verify `README.md` — PyPI's rendered
    `long_description` — is accurate and matches what's about to ship.**
    This has shipped wrong twice before: v0.2.1 fixed a stale
    `long_description`, v0.2.2 fixed relative links that don't resolve on
@@ -66,11 +76,9 @@ run after a failed attempt requires bumping the version first.
      `curl -s https://pypi.org/pypi/pycartosym/json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['info']['summary']); print(d['info']['description'][:500])"`
    - Read the diff between the two, not just the new copy in isolation —
      a wrong claim is easy to miss when only proofreading the new text.
-3. Commit, push.
-4. Tag and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Create a GitHub Release from that tag (**Releases → Draft a new
-   release**) and publish it — this triggers the `pypi` job.
-6. If `.claude/HANDOFF.md` already names a "current live PyPI version"
-   from earlier in the same session, update it to the new version now —
-   it goes stale the moment this release publishes, not at the next
-   `/handoff` call (see `CLAUDE.md`'s "Handoff file" section).
+3. Merge the pull request, then approve the `pypi` deployment of the
+   **Publish** run (**Actions → Publish → Review deployments**).
+4. If publishing failed, fix the cause and run **Actions → Publish → Run
+   workflow** with target `pypi`: it publishes the current version if it is
+   still untagged. If only the tag or the GitHub Release failed, re-run that
+   failed job.
