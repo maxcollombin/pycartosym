@@ -442,7 +442,7 @@ def _parse_xy(v: str):
 def _coerce_shape_style_dict(d: dict) -> None:
     """Coerce a ``2-shapes`` ``Circle``'s ``fill`` / ``outline`` sub-dict in-place.
 
-    ``color`` → ``[r, g, b]`` / name, ``opacity`` → float,
+    ``color`` → ``[r, g, b]`` / name, ``opacity`` → number or expression,
     ``thickness`` / ``radius`` → unit scalar (or numeric expression),
     ``alter`` → bool.
     """
@@ -455,10 +455,7 @@ def _coerce_shape_style_dict(d: dict) -> None:
         if k == "color":
             d[k] = _parse_color_value(v)
         elif k == "opacity":
-            try:
-                d[k] = float(v)
-            except ValueError:
-                d[k] = v
+            d[k] = _opacity_value(v)
         elif k in ("thickness", "radius"):
             d[k] = _coerce_unit_scalar(v, ctx_map.get(k))
         elif k == "alter":
@@ -1453,6 +1450,8 @@ class AstToPydanticConverter:
             from .models.symbolizers import Label as PydanticLabel
 
             label_data = {}
+            if getattr(ast_label, "alter", None) is not None:
+                label_data["alter"] = ast_label.alter
             # Position and opacity at label level
             if hasattr(ast_label, "position") and ast_label.position is not None:
                 label_data["position"] = ast_label.position

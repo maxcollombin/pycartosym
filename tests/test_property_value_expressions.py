@@ -105,3 +105,14 @@ def test_sld_writer_refuses_a_resource_uri_expression():
     style = CartoSymParser().parse_string_to_pydantic(cscss)
     with pytest.raises(NotImplementedError, match="expression"):
         get_codec("sld").write(style)
+
+
+def test_shape_fill_and_outline_opacity_expressions_are_kept():
+    sym = _symbolizer(
+        "P { marker: { elements: [ Circle { radius: 4 px;"
+        " fill: { color: red; opacity: confidence * 0.5 };"
+        " outline: { color: black; opacity: confidence } } ] }; }"
+    )
+    circle = sym["marker"]["elements"][0]
+    assert circle["fill"]["opacity"] == _CONFIDENCE_HALF
+    assert circle["outline"]["opacity"] == {"property": "confidence"}
