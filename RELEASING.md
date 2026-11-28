@@ -1,7 +1,11 @@
 # Release policy
 
 When pycartosym is released, which version number a release gets, and how much goes into one.
-The mechanics of publishing (Trusted Publishing, TestPyPI dry run, approval) are in
+
+A release is a pull request that bumps the version and dates the changelog. Merging it into
+`main` publishes the release: the Publish workflow builds the package, publishes it to PyPI
+once a maintainer approves the deployment, then tags the commit and creates the GitHub Release.
+The mechanics (Trusted Publishing, TestPyPI dry run, retrying a failed publication) are in
 [PYPI_PUBLISHING.md](PYPI_PUBLISHING.md).
 
 ## Version numbers
