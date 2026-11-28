@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - CartoSym-CSS reader: `label.elements: [ ... ]` and `marker.elements: [ ... ]` set only the elements (`"alter": true`), and the writer writes such an alteration back in that form; the rule lost its whole symbolizer without a warning, and the properties of the graphics in the array were reported as unknown symbolizer properties. Another unknown member such as `marker.opacity` is now reported (#226).
 - CartoSym-CSS reader: an indexed update of a marker element that CS-JSON cannot hold is reported: a second one in the same rule (CS-JSON has one `{"index", "value"}` object per marker), or one in a rule that also sets the whole marker. Both were dropped without a warning (#264).
 - CartoSym-CSS reader: an expression for the `opacity` of the `fill` or `outline` of a shape graphic (`Circle { fill: { opacity: confidence } }`) is converted to CQL2-JSON; it was written as the text of the expression (#265).
+- CartoSym-CSS reader: a graphic's `transform.scaling` given as an array (`(a, b)`) or an object (`{ x: speed / 10; y: 2 }`), whose factors may be expressions, is converted to CS-JSON (`[...]` / `{"x": ..., "y": ...}`, the two forms of a point); it was written as text. The CartoSym-CSS writer writes such a scaling back (#266).
 
 ## [0.6.7] - 2026-11-24
 

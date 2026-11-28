@@ -516,6 +516,42 @@ def _coerce_angle(v: Any, expr_ctx: Any = None):
     return convert_numeric_expression_value(v, expr_ctx)
 
 
+def _scale_factor(text: str) -> Any:
+    """One scale factor: a number, a property, or an expression as CQL2-JSON."""
+    t = text.strip()
+    try:
+        return _number(t)
+    except ValueError:
+        pass
+    if _IDENTIFIER_RE.match(t):
+        return {"property": t}
+    expr = convert_property_expression(t)
+    if expr is None:
+        logger.warning("transform scaling: cannot parse %r, kept as text", t)
+        return t
+    return expr
+
+
+def _scaling_value(text: str) -> Any:
+    """Read ``transform.scaling``, a point without unit (one factor per axis).
+
+    ``2 3`` (tuple), ``(2, 3)`` / ``[2, 3]`` (array) → ``[2, 3]``;
+    ``{ x: speed / 10; y: 2 }`` → ``{"x": ..., "y": ...}``; each factor may be
+    an expression. Anything else is read as one expression for the point.
+    """
+    raw = text.strip()
+    if raw[:1] + raw[-1:] in ("()", "[]"):
+        return [_scale_factor(p) for p in _split_top_level(raw[1:-1])]
+    if raw.startswith("{") and raw.endswith("}"):
+        members = _parse_nested_props(raw[1:-1])
+        if members:
+            return {k: _scale_factor(v) for k, v in members.items()}
+    xy = _parse_xy(raw)  # `scaling: 2 3` -> [2, 3]
+    if xy is not None:
+        return [xy["x"], xy["y"]]
+    return _scale_factor(raw)
+
+
 def _coerce_transform(el: dict) -> None:
     """``transform: {orientation: ...}``: drop ``_expr_ctx``, read an angle."""
     inner = el.get("transform")
@@ -526,9 +562,7 @@ def _coerce_transform(el: dict) -> None:
         if key == "orientation":
             inner[key] = _coerce_angle(value, ctx_map.get(key))
         elif key == "scaling" and isinstance(value, str):
-            xy = _parse_xy(value)  # `scaling: 2 3` -> [2, 3]
-            if xy is not None:
-                inner[key] = [xy["x"], xy["y"]]
+            inner[key] = _scaling_value(value)
 
 
 def _normalize_graphic_element(el: dict) -> None:

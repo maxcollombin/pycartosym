@@ -114,3 +114,36 @@ def test_scaling_is_read_in_a_fill_pattern():
         "transform: { scaling: 2 2 } } }; }"
     )
     assert sym["fill"]["pattern"]["transform"] == {"scaling": [2, 2]}
+
+
+def _scaling(cscss_scaling):
+    from pycartosym import Converter
+
+    cscss = (
+        "P { marker: { elements: [ Dot { size: 4 px;"
+        f" transform: {{ scaling: {cscss_scaling} }} }} ] }}; }}"
+    )
+    converter = Converter()
+    csjson = converter.cscss_to_csjson(cscss)
+    element = csjson["stylingRules"][0]["symbolizer"]["marker"]["elements"][0]
+    written = converter.csjson_to_cscss(csjson)
+    assert converter.cscss_to_csjson(written) == csjson
+    return element["transform"]["scaling"]
+
+
+def test_transform_scaling_object_with_an_expression():
+    assert _scaling("{ x: speed / 10; y: 2 }") == {
+        "x": {"op": "/", "args": [{"property": "speed"}, 10]},
+        "y": 2,
+    }
+
+
+def test_transform_scaling_array_of_properties_and_expressions():
+    assert _scaling("(a, b * 2)") == [
+        {"property": "a"},
+        {"op": "*", "args": [{"property": "b"}, 2]},
+    ]
+
+
+def test_transform_scaling_tuple_of_numbers():
+    assert _scaling("2 3") == [2, 3]
