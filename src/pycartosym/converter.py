@@ -110,23 +110,13 @@ class Converter:
     def _fix_selector(self, data):
         """Fix this node's own ``selector`` key in place, if present.
 
-        Combines what were two separate full-tree passes (both only ever
-        inspected this one key, never anything else): an invalid bare
-        ``{"property": X}`` selector (likely a parsing error where a member
-        access like ``'viz.timeInterval.start.date'`` was incorrectly
-        split) is dropped entirely; a ``sysId`` value containing a
-        comparison operator (e.g. ``"viz.sd > 100"``) is split into a
-        proper ``op``/``args`` selector.
+        A ``sysId`` value containing a comparison operator (e.g.
+        ``"viz.sd > 100"``) is split into a proper ``op``/``args`` selector.
+        A bare ``{"property": X}`` selector is kept: it is a boolean
+        property (``[visible]``), which the schema accepts as a selector.
         """
         selector = data.get("selector")
         if not isinstance(selector, dict):
-            return
-        if "property" in selector:
-            # A len==1 bare property reference is the special case of "no
-            # op/args either" (its only key is "property"), so one check
-            # covers both — the original two-branch form only ever agreed.
-            if "op" not in selector and "args" not in selector:
-                del data["selector"]
             return
         sysid = selector.get("sysId")
         if not isinstance(sysid, str):
@@ -500,9 +490,21 @@ class Converter:
         elif isinstance(scaling, (list, tuple)) and len(scaling) == 2:
             x, y = scaling
         else:
-            logger.warning("transform.scaling %r has no CartoSym-CSS form", scaling)
-            return None
-        return f"{self._format_axis_value(x)} {self._format_axis_value(y)}"
+            expr = self._format_numeric_expression(scaling)
+            if expr is None:
+                logger.warning("transform.scaling %r has no CartoSym-CSS form", scaling)
+            return expr
+
+        def simple(v) -> bool:  # a tuple `x y` takes numbers and identifiers only
+            return isinstance(v, (int, float)) or (
+                isinstance(v, dict) and set(v) == {"property"}
+            )
+
+        if simple(x) and simple(y):
+            return f"{self._format_axis_value(x)} {self._format_axis_value(y)}"
+        if isinstance(scaling, dict):
+            return f"{{x: {self._format_value(x)}; y: {self._format_value(y)}}}"
+        return f"({self._format_value(x)}, {self._format_value(y)})"
 
     def _vendor_value_text(self, value) -> str | None:
         """A vendor property's value as CSS: a literal, unit value or expression."""
@@ -639,6 +641,8 @@ class Converter:
         elements = getattr(marker, "elements", None)
         if not elements:
             if getattr(marker, "alter", None):
+                if elements is not None:  # alter: true, elements: [] — clear them
+                    lines.append("  marker.elements: [];")
                 return lines  # an alteration with no element changes nothing
             if elements is None:
                 # A Marker with nothing in it is the explicit ``{ }`` (the
@@ -666,7 +670,11 @@ class Converter:
             + ",\n                ".join(element_strs)
             + "\n             ]"
         )
-        lines.append(f"  marker: {{elements: {elements_block}}};")
+        if getattr(marker, "alter", None):
+            # Only the elements change: the marker's other members stay as set
+            lines.append(f"  marker.elements: {elements_block};")
+        else:
+            lines.append(f"  marker: {{elements: {elements_block}}};")
         return lines
 
     def _label_to_css(self, label) -> list:
@@ -690,7 +698,7 @@ class Converter:
         elements = getattr(label, "elements", None)
         placement = getattr(label, "placement", None)
         parts = []
-        if elements is not None and not elements and not getattr(label, "alter", None):
+        if elements is not None and not elements:
             parts.append("elements: []")
         if elements:
             element_strs = [
@@ -710,6 +718,10 @@ class Converter:
         if not parts:
             if not label.model_dump(exclude_none=True):
                 lines.append("  label: { };")
+            return lines
+        if getattr(label, "alter", None) and placement is None:
+            # Only the elements change: the label's placement stays as set
+            lines.append(f"  label.{parts[0]};")
             return lines
         lines.append(f"  label: {{{'; '.join(parts)}}};")
         return lines

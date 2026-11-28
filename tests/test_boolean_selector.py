@@ -56,3 +56,41 @@ def test_false_selector_rule_is_not_written():
     assert "#0000ff" in sld and "#ff0000" not in sld
     layers = MaplibreWriter().write(style)["layers"]
     assert [layer["id"] for layer in layers] == ["always"]
+
+
+# A boolean property as a selector (`[visible]`)
+
+
+def _selectors(cscss):
+    rule = Converter().cscss_to_csjson(cscss)["stylingRules"][0]
+    return rule.get("selector"), [
+        n.get("selector") for n in rule.get("nestedRules", [])
+    ]
+
+
+def test_bare_property_selector_is_kept():
+    top, _ = _selectors("[visible] { opacity: 0.5; }")
+    assert top == {"property": "visible"}
+
+
+def test_bare_property_selector_of_a_nested_rule_is_kept():
+    _, nested = _selectors("L { [visible] { fill.color: red; } }")
+    assert nested == [{"property": "visible"}]
+
+
+def test_name_starting_like_a_system_identifier_is_a_property():
+    for name in ("visible", "visitors", "vizier", "dataLayerName", "capabilitiesX"):
+        top, _ = _selectors(f"[{name} = 1] {{ opacity: 0.5; }}")
+        assert top["args"][0] == {"property": name}
+    for name in ("viz.sd", "visualization.dateTime", "dataLayer.type"):
+        top, _ = _selectors(f"[{name} = 1] {{ opacity: 0.5; }}")
+        assert top["args"][0] == {"sysId": name}
+
+
+def test_bare_property_selector_is_written_as_equal_to_true():
+    style = _style({"property": "visible"})
+    sld = SldWriter().write(style)
+    assert "<ogc:PropertyName>visible</ogc:PropertyName>" in sld
+    assert "<ogc:Literal>true</ogc:Literal>" in sld
+    layers = MaplibreWriter().write(style)["layers"]
+    assert layers[0]["filter"] == ["==", ["get", "visible"], True]
