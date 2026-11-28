@@ -4,6 +4,8 @@ Releases are published by `.github/workflows/publish.yml` using PyPI
 ["Trusted Publishing"](https://docs.pypi.org/trusted-publishers/) (OIDC) —
 no API token is stored as a repository secret.
 
+When to release and which version number to use: [RELEASING.md](RELEASING.md).
+
 ## One-time setup
 
 Do this once, before the first publish.
