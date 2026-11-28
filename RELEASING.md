@@ -29,8 +29,9 @@ A release is cut when one of these is true:
 
 - a fix for a **silent loss or a wrong output** (a value dropped, changed or misread without a
   warning) is merged: a patch release within two working days, alone if needed;
-- `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) has **10 or more entries**;
-- the oldest unreleased entry is **two weeks old**.
+- [`changes/`](changes/README.md) holds **10 or more entries** (changelog fragments not yet
+  released);
+- the oldest of them is **two weeks old**.
 
 And these limits keep each release reviewable:
 
@@ -50,9 +51,10 @@ And these limits keep each release reviewable:
 
 ## Before publishing
 
-- `CHANGELOG.md`: every entry is under `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or
-  `Security`, names the format or component, says what was wrong before, and links its issue
-  or pull request; `uvx --from python-kacl kacl-cli verify` passes.
+- The changelog fragments are gathered into `CHANGELOG.md` with towncrier; every entry is under
+  `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`, names the format or
+  component, says what was wrong before, and links its issue when there is one;
+  `uvx --from python-kacl kacl-cli verify` passes.
 - CI is green on every supported Python version, and the full test suite passes on `main`.
 - `README.md` (the PyPI page) matches what ships.
 - A TestPyPI dry run when the build, the packaging or a dependency changed.

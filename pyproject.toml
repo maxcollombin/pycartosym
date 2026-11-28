@@ -41,6 +41,7 @@ dev = [
     "mypy",
     "xmlschema>=3.0",
     "pytest-xdist>=3.6",
+    "towncrier>=26.9.0",
 ]
 sld = [
     "lxml>=4.9.0",
@@ -129,3 +130,47 @@ warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
 exclude = ["^src/pycartosym/grammar/generated/"]
+
+# Changelog fragments: each pull request adds changes/<issue>.<type>.md (or
+# changes/+<name>.<type>.md without an issue); `towncrier build` gathers them
+# into CHANGELOG.md at release time, in the Keep a Changelog sections.
+[tool.towncrier]
+directory = "changes"
+template = "changes/template.md.j2"
+filename = "CHANGELOG.md"
+start_string = "## [Unreleased]\n"
+title_format = "## [{version}] - {project_date}"
+issue_format = "#{issue}"
+orphan_prefix = "+"
+underlines = ["", "", ""]
+wrap = false
+
+[[tool.towncrier.type]]
+directory = "added"
+name = "Added"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "changed"
+name = "Changed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "deprecated"
+name = "Deprecated"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "removed"
+name = "Removed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "fixed"
+name = "Fixed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "security"
+name = "Security"
+showcontent = true

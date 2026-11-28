@@ -57,11 +57,14 @@ environment is approved, then creates the tag and the GitHub Release on that
 commit. Any other change to `pyproject.toml` (a dependency, a tool setting)
 publishes nothing.
 
-1. In a pull request: move the `[Unreleased]` entries of `CHANGELOG.md` under
-   a new heading `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog format, checked
-   in CI by `uvx --from python-kacl kacl-cli verify`; the workflow stops if
-   the heading is missing), update the compare links at the bottom, bump
-   `version` in `pyproject.toml` and run `uv lock`.
+1. In a pull request: gather the changelog fragments of `changes/` into
+   `CHANGELOG.md` under a new heading `## [X.Y.Z] - YYYY-MM-DD`
+   (`uv run towncrier build --version X.Y.Z --date YYYY-MM-DD --yes`, which
+   also removes the fragments), add the compare link of `X.Y.Z` at the bottom
+   and point `[Unreleased]` at `vX.Y.Z...HEAD` (Keep a Changelog format,
+   checked in CI by `uvx --from python-kacl kacl-cli verify`; the Publish
+   workflow stops if the heading is missing), bump `version` in
+   `pyproject.toml` and run `uv lock`.
 2. **Before merging, verify `README.md` — PyPI's rendered
    `long_description` — is accurate and matches what's about to ship.**
    This has shipped wrong twice before: v0.2.1 fixed a stale
