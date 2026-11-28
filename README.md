@@ -60,9 +60,17 @@ cartosym parse <input-file>
 # Validate a .cscss or .cs.json file against the grammar/JSON schema
 cartosym validate <input-file>
 
+# Fail (exit status 6) when the conversion drops or cannot convert something;
+# the warnings say what, and the output is still written
+cartosym --strict <input-file> -o <output-file>
+
 # Full option and format reference
 cartosym --help
 ```
+
+Exit statuses: 0 success, 1 usage, 2 file not found, 3 invalid input (or output with
+`--validate`), 4 unsupported conversion, 5 a construct the target format cannot express,
+6 warnings with `--strict`.
 
 A few concrete conversions, using the files under [`examples/`](https://github.com/maxcollombin/pycartosym/tree/main/examples/)
 (`examples/sld/` for SLD/SE):

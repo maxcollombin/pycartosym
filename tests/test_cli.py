@@ -23,6 +23,22 @@ def run(*argv: str, **kw) -> subprocess.CompletedProcess[str]:
 
 
 class TestExitCodes:
+    def test_strict_exits_6_when_the_conversion_warns(self, tmp_path: Path):
+        src = tmp_path / "lossy.cscss"
+        src.write_text("L { fill: { color: red }; foo: 1; }\n", encoding="utf-8")
+        out = tmp_path / "lossy.cs.json"
+        assert run(str(src), "-o", str(out)).returncode == 0
+        r = run(str(src), "-o", str(out), "--force", "--strict")
+        assert r.returncode == 6
+        assert "--strict" in r.stderr
+        assert out.exists()  # the output is still written
+
+    def test_strict_exits_0_without_warning(self, tmp_path: Path):
+        src = tmp_path / "clean.cscss"
+        src.write_text("L { fill: { color: red }; }\n", encoding="utf-8")
+        r = run(str(src), "-o", str(tmp_path / "clean.cs.json"), "--strict")
+        assert r.returncode == 0
+
     def test_no_args_prints_help_and_exits_usage(self):
         r = run()
         assert r.returncode == 1
