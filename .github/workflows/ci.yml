@@ -54,7 +54,7 @@ jobs:
       - run: uv sync --all-extras --locked
       # The MapLibre tests run the validator shipped in the package, which
       # needs Node.js >= 22.13 (stable permission model).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
       - run: uv run pytest -n auto
