@@ -67,6 +67,8 @@ def test_font_opacity_expression_is_written_back_as_cscss():
     written = converter.csjson_to_cscss(converter.cscss_to_csjson(cscss))
     assert "opacity: confidence * 0.5;" in written
     assert "opacity: confidence}" in written
+
+
 def test_resource_uri_expression_is_kept():
     sym = _symbolizer(
         "P { marker: { elements: [ Image { image: {"
