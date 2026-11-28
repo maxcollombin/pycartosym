@@ -200,7 +200,7 @@ var ValidationError = class {
 		this.message = (key ? `${key}: ` : "") + message;
 		if (identifier) this.identifier = identifier;
 		this.severity = severity;
-		if (value !== null && value !== void 0 && value.__line__) this.line = value.__line__;
+		if (typeof value?.__line__ === "number" && value.__line__) this.line = value.__line__;
 	}
 };
 // src/validate/validate_constants.ts
@@ -210,24 +210,33 @@ function validateConstants(options) {
 	if (constants) return [new ValidationError(key, constants, "constants have been deprecated as of v8")];
 	else return [];
 }
-// src/util/extend.ts
-function extendBy(output, ...inputs) {
-	for (const input of inputs) for (const k in input) output[k] = input[k];
-	return output;
-}
 // src/util/unbundle_jsonlint.ts
+/**
+* Checks whether a value is a boxed `Number`, `String` or `Boolean`, as created by jsonlint-lines-primitives.
+* `instanceof` on its own is not enough: given `{"__proto__": 1}` jsonlint creates an object that merely
+* inherits from a boxed primitive, on which e.g. `valueOf()` throws.
+* @param value - the value to check
+* @param constructor - the constructor of the boxed type to check for
+* @returns true if the value is a boxed primitive of the given type
+*/
+function isBoxed(value, constructor) {
+	if (!(value instanceof constructor)) return false;
+	try {
+		constructor.prototype.valueOf.call(value);
+		return true;
+	} catch {
+		return false;
+	}
+}
 function unbundle(value) {
-	if (value instanceof Number || value instanceof String || value instanceof Boolean) return value.valueOf();
+	if (isBoxed(value, Number) || isBoxed(value, String) || isBoxed(value, Boolean)) return value.valueOf();
 	else return value;
 }
 function deepUnbundle(value) {
 	if (Array.isArray(value)) return value.map(deepUnbundle);
-	else if (value instanceof Object && !(value instanceof Number || value instanceof String || value instanceof Boolean)) {
-		const unbundledValue = {};
-		for (const key in value) unbundledValue[key] = deepUnbundle(value[key]);
-		return unbundledValue;
-	}
-	return unbundle(value);
+	const unbundled = unbundle(value);
+	if (unbundled instanceof Object) return Object.fromEntries(Object.entries(unbundled).map(([key, child]) => [key, deepUnbundle(child)]));
+	return unbundled;
 }
 // src/expression/parsing_error.ts
 var ExpressionParsingError = class extends Error {
@@ -245,19 +254,18 @@ var ExpressionParsingError = class extends Error {
 var Scope = class Scope {
 	constructor(parent, bindings = []) {
 		this.parent = parent;
-		this.bindings = {};
-		for (const [name, expression] of bindings) this.bindings[name] = expression;
+		this.bindings = new Map(bindings);
 	}
 	concat(bindings) {
 		return new Scope(this, bindings);
 	}
 	get(name) {
-		if (this.bindings[name]) return this.bindings[name];
+		if (this.bindings.has(name)) return this.bindings.get(name);
 		if (this.parent) return this.parent.get(name);
 		throw new Error(`${name} not found in scope.`);
 	}
 	has(name) {
-		if (this.bindings[name]) return true;
+		if (this.bindings.has(name)) return true;
 		return this.parent ? this.parent.has(name) : false;
 	}
 };
@@ -382,16 +390,16 @@ function rgbToLab([r, g, b, alpha]) {
 		x = xyz2lab((.4360747 * r + .3850649 * g + .1430804 * b) / Xn);
 		z = xyz2lab((.0139322 * r + .0971045 * g + .7141733 * b) / Zn);
 	}
-	const l = 116 * y - 16;
 	return [
-		l < 0 ? 0 : l,
+		116 * y - 16,
 		500 * (x - y),
 		200 * (y - z),
 		alpha
 	];
 }
 function rgb2xyz(x) {
-	return x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4);
+	const abs = Math.abs(x);
+	return abs <= .04045 ? x / 12.92 : Math.sign(x) * Math.pow((abs + .055) / 1.055, 2.4);
 }
 function xyz2lab(t) {
 	return t > t3 ? Math.pow(t, 1 / 3) : t / t2 + t0;
@@ -409,8 +417,8 @@ function labToRgb([l, a, b, alpha]) {
 	];
 }
 function xyz2rgb(x) {
-	x = x <= .00304 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - .055;
-	return x < 0 ? 0 : x > 1 ? 1 : x;
+	const abs = Math.abs(x);
+	return abs <= .00304 ? 12.92 * x : Math.sign(x) * (1.055 * Math.pow(abs, 1 / 2.4) - .055);
 }
 function lab2xyz(t) {
 	return t > t1 ? t * t * t : t2 * (t - t0);
@@ -450,6 +458,267 @@ function hslToRgb([h, s, l, alpha]) {
 		alpha
 	];
 }
+const linearSrgbToXyz = [
+	[
+		506752 / 1228815,
+		87881 / 245763,
+		12673 / 70218
+	],
+	[
+		87098 / 409605,
+		175762 / 245763,
+		12673 / 175545
+	],
+	[
+		7918 / 409605,
+		87881 / 737289,
+		0xf46cf / 1053270
+	]
+];
+const xyzToLinearSrgb = [
+	[
+		12831 / 3959,
+		-329 / 214,
+		-1974 / 3959
+	],
+	[
+		-851781 / 878810,
+		1648619 / 878810,
+		36519 / 878810
+	],
+	[
+		705 / 12673,
+		-2585 / 12673,
+		705 / 667
+	]
+];
+const xyzToLms = [
+	[
+		.819022437996703,
+		.3619062600528904,
+		-.1288737815209879
+	],
+	[
+		.0329836539323885,
+		.9292868615863434,
+		.0361446663506424
+	],
+	[
+		.0481771893596242,
+		.2642395317527308,
+		.6335478284694309
+	]
+];
+const lmsToOklab = [
+	[
+		.210454268309314,
+		.7936177747023054,
+		-.0040720430116193
+	],
+	[
+		1.9779985324311684,
+		-2.42859224204858,
+		.450593709617411
+	],
+	[
+		.0259040424655478,
+		.7827717124575296,
+		-.8086757549230774
+	]
+];
+const oklabToLms = [
+	[
+		1,
+		.3963377773761749,
+		.2158037573099136
+	],
+	[
+		1,
+		-.1055613458156586,
+		-.0638541728258133
+	],
+	[
+		1,
+		-.0894841775298119,
+		-1.2914855480194092
+	]
+];
+const lmsToXyz = [
+	[
+		1.2268798758459243,
+		-.5578149944602171,
+		.2813910456659647
+	],
+	[
+		-.0405757452148008,
+		1.112286803280317,
+		-.0717110580655164
+	],
+	[
+		-.0763729366746601,
+		-.4214933324022432,
+		1.5869240198367816
+	]
+];
+function multiply(m, [x, y, z]) {
+	return [
+		m[0][0] * x + m[0][1] * y + m[0][2] * z,
+		m[1][0] * x + m[1][1] * y + m[1][2] * z,
+		m[2][0] * x + m[2][1] * y + m[2][2] * z
+	];
+}
+function linearToSrgb(x) {
+	const abs = Math.abs(x);
+	return abs > .0031308 ? Math.sign(x) * (1.055 * Math.pow(abs, 1 / 2.4) - .055) : 12.92 * x;
+}
+function srgbToOklab([r, g, b]) {
+	const [l, m, s] = multiply(xyzToLms, multiply(linearSrgbToXyz, [
+		rgb2xyz(r),
+		rgb2xyz(g),
+		rgb2xyz(b)
+	]));
+	return multiply(lmsToOklab, [
+		Math.cbrt(l),
+		Math.cbrt(m),
+		Math.cbrt(s)
+	]);
+}
+function oklabToSrgb(lab) {
+	const [l, m, s] = multiply(oklabToLms, lab);
+	const [r, g, b] = multiply(xyzToLinearSrgb, multiply(lmsToXyz, [
+		l * l * l,
+		m * m * m,
+		s * s * s
+	]));
+	return [
+		linearToSrgb(r),
+		linearToSrgb(g),
+		linearToSrgb(b)
+	];
+}
+function rgbToOklab([r, g, b, alpha]) {
+	const [l, okA, okB] = srgbToOklab([
+		r,
+		g,
+		b
+	]);
+	return [
+		l,
+		okA,
+		okB,
+		alpha
+	];
+}
+function rgbToOklch([r, g, b, alpha]) {
+	const [l, okA, okB] = srgbToOklab([
+		r,
+		g,
+		b
+	]);
+	const c = Math.sqrt(okA * okA + okB * okB);
+	if (c <= 4e-6) return [
+		l,
+		0,
+		NaN,
+		alpha
+	];
+	return [
+		l,
+		c,
+		constrainAngle(Math.atan2(okB, okA) * rad2deg),
+		alpha
+	];
+}
+const maxChroma = 1e6;
+function oklchToRgb([l, c, h, alpha]) {
+	const hue = isNaN(h) ? 0 : h * deg2rad;
+	const chroma = Math.min(c, maxChroma);
+	const [r, g, b] = oklabToSrgb([
+		l,
+		chroma * Math.cos(hue),
+		chroma * Math.sin(hue)
+	]);
+	return [
+		r,
+		g,
+		b,
+		alpha
+	];
+}
+function oklabToRgb([l, a, b, alpha]) {
+	return oklchToRgb([
+		l,
+		Math.hypot(a, b),
+		Math.atan2(b, a) * rad2deg,
+		alpha
+	]);
+}
+const linearDisplayP3ToXyz = [
+	[
+		608311 / 1250200,
+		189793 / 714400,
+		198249 / 0xf42e0
+	],
+	[
+		35783 / 156275,
+		247089 / 357200,
+		198249 / 2500400
+	],
+	[
+		0,
+		32229 / 714400,
+		5220557 / 5000800
+	]
+];
+const xyzToLinearDisplayP3 = [
+	[
+		446124 / 178915,
+		-333277 / 357830,
+		-72051 / 178915
+	],
+	[
+		-14852 / 17905,
+		63121 / 35810,
+		423 / 17905
+	],
+	[
+		11844 / 330415,
+		-50337 / 660830,
+		316169 / 330415
+	]
+];
+const maxDisplayP3Component = 1e6;
+function displayP3ToRgb([r, g, b, alpha]) {
+	const [lr, lg, lb] = [
+		r,
+		g,
+		b
+	].map((x) => rgb2xyz(Math.min(Math.max(x, -1e6), maxDisplayP3Component)));
+	const [sr, sg, sb] = multiply(xyzToLinearSrgb, multiply(linearDisplayP3ToXyz, [
+		lr,
+		lg,
+		lb
+	])).map(linearToSrgb);
+	return [
+		sr,
+		sg,
+		sb,
+		alpha
+	];
+}
+function rgbToDisplayP3([r, g, b, alpha]) {
+	const [pr, pg, pb] = multiply(xyzToLinearDisplayP3, multiply(linearSrgbToXyz, [
+		rgb2xyz(r),
+		rgb2xyz(g),
+		rgb2xyz(b)
+	])).map((x) => Math.min(Math.max(linearToSrgb(x), 0), 1));
+	return [
+		pr,
+		pg,
+		pb,
+		alpha
+	];
+}
 // src/util/get_own.ts
 const hasOwnProperty = Object.hasOwn || function hasOwnProperty(object, key) {
 	return Object.prototype.hasOwnProperty.call(object, key);
@@ -461,7 +730,7 @@ function getOwn(object, key) {
 /**
 * CSS color parser compliant with CSS Color 4 Specification.
 * Supports: named colors, `transparent` keyword, all rgb hex notations,
-* rgb(), rgba(), hsl() and hsla() functions.
+* rgb(), rgba(), hsl(), hsla(), oklch() and oklab() functions, and color() in Display P3.
 * Does not round the parsed values to integers from the range 0..255.
 *
 * Syntax:
@@ -475,16 +744,24 @@ function getOwn(object, key) {
 *         hsl() = hsl( <hue> <percentage> <percentage> [ / <alpha-value> ]? )
 *         hsl() = hsl( <hue>, <percentage>, <percentage>, <alpha-value>? )
 *
+*       oklch() = oklch( [ <percentage> | <number> | none ]{2} [ <hue> | none ] [ / [ <alpha-value> | none ] ]? )
+*
+*       oklab() = oklab( [ <percentage> | <number> | none ]{3} [ / [ <alpha-value> | none ] ]? )
+*
+*       color() = color( display-p3 [ <percentage> | <number> | none ]{3} [ / [ <alpha-value> | none ] ]? )
+*
 * Caveats:
-*   - <angle> - <number> with optional `deg` suffix; `grad`, `rad`, `turn` are not supported
-*   - `none` keyword is not supported
-*   - comments inside rgb()/hsl() are not supported
+*   - in rgb() and hsl(), <angle> - <number> with optional `deg` suffix; `grad`, `rad`, `turn` are not supported
+*   - in rgb() and hsl(), `none` keyword is not supported
+*   - a color outside sRGB keeps its red, green and blue outside 0..1
+*   - color() supports only the display-p3 color space
+*   - comments inside rgb()/hsl()/oklch()/oklab()/color() are not supported
 *   - legacy color syntax rgba() is supported with an identical grammar and behavior to rgb()
 *   - legacy color syntax hsla() is supported with an identical grammar and behavior to hsl()
 *
 * @param input CSS color string to parse.
 * @returns Color in sRGB color space, with `red`, `green`, `blue`
-* and `alpha` channels normalized to the range 0..1,
+* and `alpha` channels normalized to the range 0..1 (outside it for a color outside sRGB),
 * or `undefined` if the input is not a valid color string.
 */
 function parseCssColor(input) {
@@ -564,6 +841,75 @@ function parseCssColor(input) {
 			if (validateNumbers(hsla)) return hslToRgb(hsla);
 		}
 	}
+	const oklchMatch = input.match(oklchRegExp);
+	if (oklchMatch) {
+		const [, l, c, h, a] = oklchMatch;
+		const oklch = [
+			parseColorArgument(l, 1),
+			parseColorArgument(c, .4),
+			parseColorArgument(h, 1),
+			a === void 0 ? 1 : parseColorArgument(a, 1)
+		];
+		if (oklch.every(Number.isFinite)) return oklchToRgb([
+			clamp(oklch[0], 0, 1),
+			Math.max(oklch[1], 0),
+			oklch[2] % 360,
+			clamp(oklch[3], 0, 1)
+		]);
+	}
+	const oklabMatch = input.match(oklabRegExp);
+	if (oklabMatch) {
+		const [, l, a, b, alpha] = oklabMatch;
+		const oklab = [
+			parseColorArgument(l, 1),
+			parseColorArgument(a, .4),
+			parseColorArgument(b, .4),
+			alpha === void 0 ? 1 : parseColorArgument(alpha, 1)
+		];
+		if (oklab.every(Number.isFinite)) return oklabToRgb([
+			clamp(oklab[0], 0, 1),
+			oklab[1],
+			oklab[2],
+			clamp(oklab[3], 0, 1)
+		]);
+	}
+	const displayP3Match = input.match(displayP3RegExp);
+	if (displayP3Match) {
+		const [, r, g, b, alpha] = displayP3Match;
+		const p3 = [
+			parseColorArgument(r, 1),
+			parseColorArgument(g, 1),
+			parseColorArgument(b, 1),
+			alpha === void 0 ? 1 : parseColorArgument(alpha, 1)
+		];
+		if (p3.every(Number.isFinite)) return displayP3ToRgb([
+			p3[0],
+			p3[1],
+			p3[2],
+			clamp(p3[3], 0, 1)
+		]);
+	}
+}
+const cssNumber = "[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?";
+const oklchRegExp = new RegExp(`^oklch\\(\\s*(none|${cssNumber}%?)\\s+(none|${cssNumber}%?)\\s+(none|${cssNumber}(?:deg|grad|rad|turn)?)\\s*(?:\\/\\s*(none|${cssNumber}%?)\\s*)?\\)$`);
+const oklabRegExp = new RegExp(`^oklab\\(\\s*(none|${cssNumber}%?)\\s+(none|${cssNumber}%?)\\s+(none|${cssNumber}%?)\\s*(?:\\/\\s*(none|${cssNumber}%?)\\s*)?\\)$`);
+const displayP3RegExp = new RegExp(`^color\\(\\s*display-p3\\s+(none|${cssNumber}%?)\\s+(none|${cssNumber}%?)\\s+(none|${cssNumber}%?)\\s*(?:\\/\\s*(none|${cssNumber}%?)\\s*)?\\)$`);
+const degreesPerUnit = {
+	deg: 1,
+	grad: .9,
+	rad: 180 / Math.PI,
+	turn: 360
+};
+/**
+* @param argument `none`, a number, or a number with a `%` or angle unit.
+* @param percentReference The value of `100%`.
+* @returns The value, in degrees within one turn for an angle with a unit, or `0` for `none`.
+*/
+function parseColorArgument(argument, percentReference) {
+	if (argument === "none") return 0;
+	const [, value, unit] = argument.match(/^(.+?)(%|[a-z]+)?$/);
+	if (unit === "%") return +value / 100 * percentReference;
+	return unit ? +value % (360 / degreesPerUnit[unit]) * degreesPerUnit[unit] : +value;
 }
 function parseHex(hex) {
 	return parseInt(hex.padEnd(2, hex), 16) / 255;
@@ -1347,6 +1693,8 @@ function interpolateArray(from, to, t) {
 /**
 * Color representation used by WebGL.
 * Defined in sRGB color space and pre-blended with alpha.
+* A color outside sRGB is clipped to it channel by channel, and keeps its
+* unclipped value for `displayP3` and color interpolation.
 * @private
 */
 var Color = class Color {
@@ -1360,6 +1708,17 @@ var Color = class Color {
 	* be multiplied automatically.
 	*/
 	constructor(r, g, b, alpha = 1, premultiplied = true) {
+		if (!premultiplied && (Math.min(r, g, b) < 0 || Math.max(r, g, b) > 1)) {
+			this.overwriteGetter("unclippedRgb", [
+				r,
+				g,
+				b,
+				alpha
+			]);
+			r = Math.min(Math.max(r, 0), 1);
+			g = Math.min(Math.max(g, 0), 1);
+			b = Math.min(Math.max(b, 0), 1);
+		}
 		this.r = r;
 		this.g = g;
 		this.b = b;
@@ -1395,6 +1754,9 @@ var Color = class Color {
 	* - hex (with 3, 4, 6 or 8 digits), e.g. '#f0f' or '#e9bebea9'
 	* - rgb and rgba, e.g. 'rgb(0,240,120)' or 'rgba(0%,94%,47%,0.1)' or 'rgb(0 240 120 / .3)'
 	* - hsl and hsla, e.g. 'hsl(0,0%,83%)' or 'hsla(0,0%,83%,.5)' or 'hsl(0 0% 83% / 20%)'
+	* - oklch, e.g. 'oklch(62.8% 0.258 29.23)' or 'oklch(0.7 40% 0.5turn / 50%)'
+	* - oklab, e.g. 'oklab(62.8% 0.225 0.126)' or 'oklab(0.7 -40% 20% / 50%)'
+	* - display-p3, e.g. 'color(display-p3 1 0.5 0)' or 'color(display-p3 100% 50% 0% / 50%)'
 	*
 	* @param input CSS color string to parse.
 	* @returns A `Color` instance, or `undefined` if the input is not a valid color string.
@@ -1406,13 +1768,13 @@ var Color = class Color {
 		if (rgba) return new Color(...rgba, false);
 	}
 	/**
-	* Used in color interpolation and by 'to-rgba' expression.
+	* Used by 'to-rgba' expression.
 	*
 	* @returns Gien color, with reversed alpha blending, in sRGB color space.
 	*/
 	get rgb() {
 		const { r, g, b, a } = this;
-		const f = a || Infinity;
+		const f = a || 1e400;
 		return this.overwriteGetter("rgb", [
 			r / f,
 			g / f,
@@ -1426,7 +1788,7 @@ var Color = class Color {
 	* @returns Gien color, with reversed alpha blending, in HCL color space.
 	*/
 	get hcl() {
-		return this.overwriteGetter("hcl", rgbToHcl(this.rgb));
+		return this.overwriteGetter("hcl", rgbToHcl(this.unclippedRgb));
 	}
 	/**
 	* Used in color interpolation.
@@ -1434,7 +1796,38 @@ var Color = class Color {
 	* @returns Gien color, with reversed alpha blending, in LAB color space.
 	*/
 	get lab() {
-		return this.overwriteGetter("lab", rgbToLab(this.rgb));
+		return this.overwriteGetter("lab", rgbToLab(this.unclippedRgb));
+	}
+	/**
+	* Used in color interpolation.
+	*
+	* @returns Given color, with reversed alpha blending, in OKLCH color space.
+	*/
+	get oklch() {
+		return this.overwriteGetter("oklch", rgbToOklch(this.unclippedRgb));
+	}
+	/**
+	* Used in color interpolation.
+	*
+	* @returns Given color, with reversed alpha blending, in OKLAB color space.
+	*/
+	get oklab() {
+		return this.overwriteGetter("oklab", rgbToOklab(this.unclippedRgb));
+	}
+	/**
+	* Used by a renderer that draws in Display P3.
+	*
+	* @returns Given color, with reversed alpha blending, in Display P3, clipped to it channel by channel.
+	*/
+	get displayP3() {
+		return this.overwriteGetter("displayP3", rgbToDisplayP3(this.unclippedRgb));
+	}
+	/**
+	* @returns Given color, with reversed alpha blending, in sRGB color space,
+	* with channels outside 0..1 for a color outside sRGB.
+	*/
+	get unclippedRgb() {
+		return this.rgb;
 	}
 	/**
 	* Lazy getter pattern. When getter is called for the first time lazy value
@@ -1482,7 +1875,7 @@ var Color = class Color {
 	static interpolate(from, to, t, spaceKey = "rgb") {
 		switch (spaceKey) {
 			case "rgb": {
-				const [r, g, b, alpha] = interpolateArray(from.rgb, to.rgb, t);
+				const [r, g, b, alpha] = interpolateArray(from.unclippedRgb, to.unclippedRgb, t);
 				return new Color(r, g, b, alpha, false);
 			}
 			case "hcl": {
@@ -1511,6 +1904,36 @@ var Color = class Color {
 			}
 			case "lab": {
 				const [r, g, b, alpha] = labToRgb(interpolateArray(from.lab, to.lab, t));
+				return new Color(r, g, b, alpha, false);
+			}
+			case "oklch": {
+				const [light0, chroma0, h0, alpha0] = from.oklch;
+				const [light1, chroma1, h1, alpha1] = to.oklch;
+				let hue0 = isNaN(h0) ? h1 : h0;
+				let hue1 = isNaN(h1) ? h0 : h1;
+				if (hue1 - hue0 > 180) hue0 += 360;
+				else if (hue1 - hue0 < -180) hue1 += 360;
+				const alpha = interpolateNumber(alpha0, alpha1, t);
+				const divisor = alpha === 0 ? 1 : alpha;
+				const [r, g, b] = oklchToRgb([
+					interpolateNumber(light0 * alpha0, light1 * alpha1, t) / divisor,
+					interpolateNumber(chroma0 * alpha0, chroma1 * alpha1, t) / divisor,
+					interpolateNumber(hue0, hue1, t),
+					alpha
+				]);
+				return new Color(r, g, b, alpha, false);
+			}
+			case "oklab": {
+				const [light0, a0, b0, alpha0] = from.oklab;
+				const [light1, a1, b1, alpha1] = to.oklab;
+				const alpha = interpolateNumber(alpha0, alpha1, t);
+				const divisor = alpha === 0 ? 1 : alpha;
+				const [r, g, b] = oklabToRgb([
+					interpolateNumber(light0 * alpha0, light1 * alpha1, t) / divisor,
+					interpolateNumber(a0 * alpha0, a1 * alpha1, t) / divisor,
+					interpolateNumber(b0 * alpha0, b1 * alpha1, t) / divisor,
+					alpha
+				]);
 				return new Color(r, g, b, alpha, false);
 			}
 		}
@@ -2154,7 +2577,7 @@ var ParsingContext = class ParsingContext {
 				this.error(`Expression name must be a string, but found ${typeof op} instead. If you wanted a literal array, use ["literal", [...]].`, 0);
 				return null;
 			}
-			const Expr = this.registry[op];
+			const Expr = getOwn(this.registry, op);
 			if (Expr) {
 				let parsed = Expr.parse(expr, this);
 				if (!parsed) return null;
@@ -2604,7 +3027,7 @@ var Step = class Step {
 		let outputType = null;
 		if (context.expectedType && context.expectedType.kind !== "value") outputType = context.expectedType;
 		for (let i = 1; i < args.length; i += 2) {
-			const label = i === 1 ? -Infinity : args[i];
+			const label = i === 1 ? -1e400 : args[i];
 			const value = args[i + 1];
 			const labelKey = i;
 			const valueKey = i + 1;
@@ -2667,6 +3090,19 @@ function unitBezier(p1x, p1y, p2x, p2y) {
 		return ((ay * t + by) * t + cy) * t;
 	};
 }
+// src/util/to_display_string.ts
+/**
+* Formats an untrusted style value for use in an error message.
+*
+* Unlike `String(value)` or a template literal, this doesn't throw when the value is an object without
+* a usable `toString`, e.g. `{"toString": null}` or an object with a null prototype.
+* @param value - the value to format
+* @returns the string representation of primitives, JSON for everything else
+*/
+function toDisplayString(value) {
+	const unbundled = unbundle(value);
+	return typeof unbundled === "object" && unbundled !== null ? JSON.stringify(unbundled) : String(unbundled);
+}
 // src/expression/definitions/interpolate.ts
 var Interpolate = class Interpolate {
 	constructor(type, operator, interpolation, input, stops, key) {
@@ -2710,14 +3146,14 @@ var Interpolate = class Interpolate {
 				name: "cubic-bezier",
 				controlPoints
 			};
-		} else return context.error(`Unknown interpolation type ${String(interpolation[0])}`, 1, 0);
+		} else return context.error(`Unknown interpolation type ${toDisplayString(interpolation[0])}`, 1, 0);
 		if (args.length - 1 < 4) return context.error(`Expected at least 4 arguments, but found only ${args.length - 1}.`);
 		if ((args.length - 1) % 2 !== 0) return context.error("Expected an even number of arguments.");
 		input = context.parse(input, 2, NumberType);
 		if (!input) return null;
 		const stops = [];
 		let outputType = null;
-		if ((operator === "interpolate-hcl" || operator === "interpolate-lab") && context.expectedType != ColorArrayType) outputType = ColorType;
+		if ((operator === "interpolate-hcl" || operator === "interpolate-lab" || operator === "interpolate-oklch" || operator === "interpolate-oklab") && context.expectedType != ColorArrayType) outputType = ColorType;
 		else if (context.expectedType && context.expectedType.kind !== "value") outputType = context.expectedType;
 		for (let i = 0; i < rest.length; i += 2) {
 			const label = rest[i];
@@ -2766,6 +3202,14 @@ var Interpolate = class Interpolate {
 			case "interpolate-lab": switch (this.type.kind) {
 				case "color": return Color.interpolate(outputLower, outputUpper, t, "lab");
 				case "colorArray": return ColorArray.interpolate(outputLower, outputUpper, t, "lab");
+			}
+			case "interpolate-oklch": switch (this.type.kind) {
+				case "color": return Color.interpolate(outputLower, outputUpper, t, "oklch");
+				case "colorArray": return ColorArray.interpolate(outputLower, outputUpper, t, "oklch");
+			}
+			case "interpolate-oklab": switch (this.type.kind) {
+				case "color": return Color.interpolate(outputLower, outputUpper, t, "oklab");
+				case "colorArray": return ColorArray.interpolate(outputLower, outputUpper, t, "oklab");
 			}
 		}
 	}
@@ -2997,7 +3441,7 @@ var CollatorExpression = class CollatorExpression {
 	static parse(args, context) {
 		if (args.length !== 2) return context.error("Expected one argument.");
 		const options = args[1];
-		if (typeof options !== "object" || Array.isArray(options)) return context.error("Collator options argument must be an object.");
+		if (typeof options !== "object" || options === null || Array.isArray(options)) return context.error("Collator options argument must be an object.");
 		const caseSensitive = context.parse(options["case-sensitive"] === void 0 ? false : options["case-sensitive"], 1, BooleanType);
 		if (!caseSensitive) return null;
 		const diacriticSensitive = context.parse(options["diacritic-sensitive"] === void 0 ? false : options["diacritic-sensitive"], 1, BooleanType);
@@ -3037,7 +3481,7 @@ var NumberFormat = class NumberFormat {
 		const number = context.parse(args[1], 1, NumberType);
 		if (!number) return null;
 		const options = args[2];
-		if (typeof options !== "object" || Array.isArray(options)) return context.error("NumberFormat options argument must be an object.");
+		if (typeof options !== "object" || options === null || Array.isArray(options)) return context.error("NumberFormat options argument must be an object.");
 		let locale = null;
 		if (options["locale"]) {
 			locale = context.parse(options["locale"], 1, StringType);
@@ -3101,7 +3545,7 @@ var FormatExpression = class FormatExpression {
 		let nextTokenMayBeObject = false;
 		for (let i = 1; i <= args.length - 1; ++i) {
 			const arg = args[i];
-			if (nextTokenMayBeObject && typeof arg === "object" && !Array.isArray(arg)) {
+			if (nextTokenMayBeObject && typeof arg === "object" && arg !== null && !Array.isArray(arg)) {
 				nextTokenMayBeObject = false;
 				let scale = null;
 				if (arg["font-scale"]) {
@@ -3219,6 +3663,57 @@ var Length = class Length {
 		return false;
 	}
 };
+// src/util/geojson.ts
+/**
+* How deep positions are nested in the `coordinates` of each geometry type.
+*/
+const COORDINATES_DEPTH = {
+	Point: 0,
+	MultiPoint: 1,
+	LineString: 1,
+	MultiLineString: 2,
+	Polygon: 2,
+	MultiPolygon: 3
+};
+function areValidCoordinates(coordinates, depth) {
+	if (!Array.isArray(coordinates)) return false;
+	if (depth === 0) return coordinates.length >= 2 && coordinates.every((c) => typeof c === "number");
+	return coordinates.every((c) => areValidCoordinates(c, depth - 1));
+}
+/**
+* Checks that an untrusted value is a geometry whose `coordinates` have the structure its `type` requires.
+* @param geometry - the value to check
+* @returns true if the value is a well-formed geometry. Geometry collections are not supported.
+*/
+function isSimpleGeometry(geometry) {
+	if (typeof geometry !== "object" || geometry === null) return false;
+	const { type, coordinates } = geometry;
+	return typeof type === "string" && Object.keys(COORDINATES_DEPTH).includes(type) && areValidCoordinates(coordinates, COORDINATES_DEPTH[type]);
+}
+/**
+* Extracts the geometries of an untrusted value that is expected to be GeoJSON.
+* Unlocated features (having a `null` geometry) and geometry collections are skipped.
+* @param geojson - the value to extract geometries from
+* @returns the geometries, or null if the value isn't well-formed GeoJSON
+*/
+function getSimpleGeometries(geojson) {
+	if (typeof geojson !== "object" || geojson === null) return null;
+	const { type, geometry, features } = geojson;
+	let candidates;
+	if (type === "FeatureCollection") {
+		if (!Array.isArray(features)) return null;
+		candidates = [];
+		for (const feature of features) {
+			if (typeof feature !== "object" || feature === null) return null;
+			if (feature.geometry !== null) candidates.push(feature.geometry);
+		}
+	} else if (type === "Feature") candidates = [geometry];
+	else return isSimpleGeometry(geojson) ? [geojson] : null;
+	const geometries = [];
+	for (const candidate of candidates) if (isSimpleGeometry(candidate)) geometries.push(candidate);
+	else if (candidate?.type !== "GeometryCollection") return null;
+	return geometries;
+}
 // src/util/geometry_util.ts
 const EXTENT = 8192;
 function getTileCoordinates(p, canonical) {
@@ -3346,8 +3841,8 @@ function updatePoint(p, bbox, polyBBox, worldSize) {
 	updateBBox(bbox, p);
 }
 function resetBBox(bbox) {
-	bbox[0] = bbox[1] = Infinity;
-	bbox[2] = bbox[3] = -Infinity;
+	bbox[0] = bbox[1] = 1e400;
+	bbox[2] = bbox[3] = -1e400;
 }
 function getTilePoints(geometry, pointBBox, polyBBox, canonical) {
 	const worldSize = Math.pow(2, canonical.z) * EXTENT;
@@ -3381,16 +3876,16 @@ function getTileLines(geometry, lineBBox, polyBBox, canonical) {
 }
 function pointsWithinPolygons(ctx, polygonGeometry) {
 	const pointBBox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	const polyBBox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	const canonical = ctx.canonicalID();
 	if (polygonGeometry.type === "Polygon") {
@@ -3409,16 +3904,16 @@ function pointsWithinPolygons(ctx, polygonGeometry) {
 }
 function linesWithinPolygons(ctx, polygonGeometry) {
 	const lineBBox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	const polyBBox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	const canonical = ctx.canonicalID();
 	if (polygonGeometry.type === "Polygon") {
@@ -3443,12 +3938,12 @@ var Within = class Within {
 	}
 	static parse(args, context) {
 		if (args.length !== 2) return context.error(`'within' expression requires exactly one argument, but found ${args.length - 1} instead.`);
-		if (isValue(args[1])) {
+		const geometries = isValue(args[1]) ? getSimpleGeometries(args[1]) : null;
+		if (geometries) {
 			const geojson = args[1];
 			if (geojson.type === "FeatureCollection") {
 				const polygonsCoords = [];
-				for (const polygon of geojson.features) {
-					const { type, coordinates } = polygon.geometry;
+				for (const { type, coordinates } of geometries) {
 					if (type === "Polygon") polygonsCoords.push(coordinates);
 					if (type === "MultiPolygon") polygonsCoords.push(...coordinates);
 				}
@@ -3456,10 +3951,10 @@ var Within = class Within {
 					type: "MultiPolygon",
 					coordinates: polygonsCoords
 				});
-			} else if (geojson.type === "Feature") {
-				const type = geojson.geometry.type;
-				if (type === "Polygon" || type === "MultiPolygon") return new Within(geojson, geojson.geometry);
-			} else if (geojson.type === "Polygon" || geojson.type === "MultiPolygon") return new Within(geojson, geojson);
+			} else {
+				const geometry = geometries[0];
+				if (geometry?.type === "Polygon" || geometry?.type === "MultiPolygon") return new Within(geojson, geometry);
+			}
 		}
 		return context.error("'within' expression requires valid geojson object that contains polygon geometry type.");
 	}
@@ -3682,7 +4177,7 @@ var CheapRuler = class {
 	* //=point
 	*/
 	pointOnLine(line, p) {
-		let minDist = Infinity;
+		let minDist = 1e400;
 		let minX, minY, minI, minT;
 		for (let i = 0; i < line.length - 1; i++) {
 			let x = line[i][0];
@@ -3749,32 +4244,32 @@ function splitRange(range, isLine) {
 }
 function getBBox(coords, range) {
 	if (!isRangeSafe(range, coords.length)) return [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	const bbox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	for (let i = range[0]; i <= range[1]; ++i) updateBBox(bbox, coords[i]);
 	return bbox;
 }
 function getPolygonBBox(polygon) {
 	const bbox = [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
+		1e400,
+		1e400,
+		-1e400,
+		-1e400
 	];
 	for (const ring of polygon) for (const coord of ring) updateBBox(bbox, coord);
 	return bbox;
 }
 function isValidBBox(bbox) {
-	return bbox[0] !== -Infinity && bbox[1] !== -Infinity && bbox[2] !== Infinity && bbox[3] !== Infinity;
+	return bbox[0] !== -1e400 && bbox[1] !== -1e400 && bbox[2] !== 1e400 && bbox[3] !== 1e400;
 }
 function bboxToBBoxDistance(bbox1, bbox2, ruler) {
 	if (!isValidBBox(bbox1) || !isValidBBox(bbox2)) return NaN;
@@ -3796,8 +4291,8 @@ function segmentToSegmentDistance(p1, p2, q1, q2, ruler) {
 	return Math.min(dist1, dist2);
 }
 function lineToLineDistance(line1, range1, line2, range2, ruler) {
-	if (!(isRangeSafe(range1, line1.length) && isRangeSafe(range2, line2.length))) return Infinity;
-	let dist = Infinity;
+	if (!(isRangeSafe(range1, line1.length) && isRangeSafe(range2, line2.length))) return 1e400;
+	let dist = 1e400;
 	for (let i = range1[0]; i < range1[1]; ++i) {
 		const p1 = line1[i];
 		const p2 = line1[i + 1];
@@ -3812,7 +4307,7 @@ function lineToLineDistance(line1, range1, line2, range2, ruler) {
 }
 function pointsToPointsDistance(points1, range1, points2, range2, ruler) {
 	if (!(isRangeSafe(range1, points1.length) && isRangeSafe(range2, points2.length))) return NaN;
-	let dist = Infinity;
+	let dist = 1e400;
 	for (let i = range1[0]; i <= range1[1]; ++i) for (let j = range2[0]; j <= range2[1]; ++j) {
 		dist = Math.min(dist, ruler.distance(points1[i], points2[j]));
 		if (dist === 0) return dist;
@@ -3821,7 +4316,7 @@ function pointsToPointsDistance(points1, range1, points2, range2, ruler) {
 }
 function pointToPolygonDistance(point, polygon, ruler) {
 	if (pointWithinPolygon(point, polygon, true)) return 0;
-	let dist = Infinity;
+	let dist = 1e400;
 	for (const ring of polygon) {
 		const front = ring[0];
 		const back = ring[ring.length - 1];
@@ -3838,7 +4333,7 @@ function pointToPolygonDistance(point, polygon, ruler) {
 function lineToPolygonDistance(line, range, polygon, ruler) {
 	if (!isRangeSafe(range, line.length)) return NaN;
 	for (let i = range[0]; i <= range[1]; ++i) if (pointWithinPolygon(line[i], polygon, true)) return 0;
-	let dist = Infinity;
+	let dist = 1e400;
 	for (let i = range[0]; i < range[1]; ++i) {
 		const p1 = line[i];
 		const p2 = line[i + 1];
@@ -3855,14 +4350,14 @@ function polygonIntersect(poly1, poly2) {
 	for (const ring of poly1) for (const point of ring) if (pointWithinPolygon(point, poly2, true)) return true;
 	return false;
 }
-function polygonToPolygonDistance(polygon1, polygon2, ruler, currentMiniDist = Infinity) {
+function polygonToPolygonDistance(polygon1, polygon2, ruler, currentMiniDist = 1e400) {
 	const bbox1 = getPolygonBBox(polygon1);
 	const bbox2 = getPolygonBBox(polygon2);
-	if (currentMiniDist !== Infinity && bboxToBBoxDistance(bbox1, bbox2, ruler) >= currentMiniDist) return currentMiniDist;
+	if (currentMiniDist !== 1e400 && bboxToBBoxDistance(bbox1, bbox2, ruler) >= currentMiniDist) return currentMiniDist;
 	if (boxWithinBox(bbox1, bbox2)) {
 		if (polygonIntersect(polygon1, polygon2)) return 0;
 	} else if (polygonIntersect(polygon2, polygon1)) return 0;
-	let dist = Infinity;
+	let dist = 1e400;
 	for (const ring1 of polygon1) for (let i = 0, len1 = ring1.length, l = len1 - 1; i < len1; l = i++) {
 		const p1 = ring1[l];
 		const p2 = ring1[i];
@@ -3893,7 +4388,7 @@ function updateQueueTwoSets(distQueue, miniDist, ruler, pointSet1, pointSet2, ra
 		range2
 	]);
 }
-function pointsToPolygonDistance(points, isLine, polygon, ruler, currentMiniDist = Infinity) {
+function pointsToPolygonDistance(points, isLine, polygon, ruler, currentMiniDist = 1e400) {
 	let miniDist = Math.min(ruler.distance(points[0], polygon[0][0]), currentMiniDist);
 	if (miniDist === 0) return miniDist;
 	const distQueue = new TinyQueue([[
@@ -3926,7 +4421,7 @@ function pointsToPolygonDistance(points, isLine, polygon, ruler, currentMiniDist
 	}
 	return miniDist;
 }
-function pointSetToPointSetDistance(pointSet1, isLine1, pointSet2, isLine2, ruler, currentMiniDist = Infinity) {
+function pointSetToPointSetDistance(pointSet1, isLine1, pointSet2, isLine2, ruler, currentMiniDist = 1e400) {
 	let miniDist = Math.min(currentMiniDist, ruler.distance(pointSet1[0], pointSet2[0]));
 	if (miniDist === 0) return miniDist;
 	const distQueue = new TinyQueue([[
@@ -3981,7 +4476,7 @@ function pointToGeometryDistance(ctx, geometries) {
 	const pointPosition = tilePoints.flat().map((p) => getLngLatFromTileCoord([p.x, p.y], ctx.canonical));
 	if (tilePoints.length === 0) return NaN;
 	const ruler = new CheapRuler(pointPosition[0][1]);
-	let dist = Infinity;
+	let dist = 1e400;
 	for (const geometry of geometries) {
 		switch (geometry.type) {
 			case "Point":
@@ -4001,7 +4496,7 @@ function lineStringToGeometryDistance(ctx, geometries) {
 	const linePositions = tileLine.flat().map((p) => getLngLatFromTileCoord([p.x, p.y], ctx.canonical));
 	if (tileLine.length === 0) return NaN;
 	const ruler = new CheapRuler(linePositions[0][1]);
-	let dist = Infinity;
+	let dist = 1e400;
 	for (const geometry of geometries) {
 		switch (geometry.type) {
 			case "Point":
@@ -4025,7 +4520,7 @@ function polygonToGeometryDistance(ctx, geometries) {
 		});
 	});
 	const ruler = new CheapRuler(polygons[0][0][0][1]);
-	let dist = Infinity;
+	let dist = 1e400;
 	for (const geometry of geometries) for (const polygon of polygons) {
 		switch (geometry.type) {
 			case "Point":
@@ -4069,12 +4564,8 @@ var Distance = class Distance {
 	}
 	static parse(args, context) {
 		if (args.length !== 2) return context.error(`'distance' expression requires exactly one argument, but found ${args.length - 1} instead.`);
-		if (isValue(args[1])) {
-			const geojson = args[1];
-			if (geojson.type === "FeatureCollection") return new Distance(geojson, geojson.features.map((feature) => toSimpleGeometry(feature.geometry)).flat());
-			else if (geojson.type === "Feature") return new Distance(geojson, toSimpleGeometry(geojson.geometry));
-			else if ("type" in geojson && "coordinates" in geojson) return new Distance(geojson, toSimpleGeometry(geojson));
-		}
+		const geometries = isValue(args[1]) ? getSimpleGeometries(args[1]) : null;
+		if (geometries) return new Distance(args[1], geometries.flatMap((geometry) => toSimpleGeometry(geometry)));
 		return context.error("'distance' expression requires valid geojson object that contains polygon geometry type.");
 	}
 	evaluate(ctx) {
@@ -4174,6 +4665,8 @@ const expressions = {
 	interpolate: Interpolate,
 	"interpolate-hcl": Interpolate,
 	"interpolate-lab": Interpolate,
+	"interpolate-oklch": Interpolate,
+	"interpolate-oklab": Interpolate,
 	length: Length,
 	let: Let,
 	literal: Literal,
@@ -4371,6 +4864,16 @@ CompoundExpression.register(expressions, {
 		NumberType,
 		[],
 		(ctx) => ctx.globals.zoom
+	],
+	pitch: [
+		NumberType,
+		[],
+		(ctx) => ctx.globals.pitch || 0
+	],
+	bearing: [
+		NumberType,
+		[],
+		(ctx) => ctx.globals.bearing || 0
 	],
 	"heatmap-density": [
 		NumberType,
@@ -4727,6 +5230,8 @@ function isExpressionConstant(expression) {
 	if (!childrenConstant) return false;
 	return isFeatureConstant(expression) && isGlobalPropertyConstant(expression, [
 		"zoom",
+		"pitch",
+		"bearing",
 		"heatmap-density",
 		"elevation",
 		"line-progress",
@@ -4797,9 +5302,9 @@ function supportsInterpolation(spec) {
 const transitionPropertyRegExp = /^(.*)-transition$/;
 // src/util/get_type.ts
 function getType(val) {
-	if (val instanceof Number) return "number";
-	else if (val instanceof String) return "string";
-	else if (val instanceof Boolean) return "boolean";
+	if (isBoxed(val, Number)) return "number";
+	else if (isBoxed(val, String)) return "string";
+	else if (isBoxed(val, Boolean)) return "boolean";
 	else if (Array.isArray(val)) return "array";
 	else if (val === null) return "null";
 	else return typeof val;
@@ -4877,7 +5382,7 @@ function assertRootKey(rootKey) {
 	if (!rootKey) throw new Error("rootKey must identify the location of the expression in the style JSON, e.g. \"layers[3].paint.line-width\".");
 }
 function isExpression(expression) {
-	return Array.isArray(expression) && expression.length > 0 && typeof expression[0] === "string" && expression[0] in expressions;
+	return Array.isArray(expression) && expression.length > 0 && typeof expression[0] === "string" && getOwn(expressions, expression[0]) !== void 0;
 }
 /**
 * Parse and typecheck the given style spec JSON expression.  If
@@ -4943,6 +5448,7 @@ function createPropertyExpression(expressionInput, rootKey, propertySpec, global
 	if (!isFeatureConstantResult && !supportsPropertyExpression(propertySpec)) return error([new ExpressionParsingError("", "data expressions not supported")]);
 	const isZoomConstant = isGlobalPropertyConstant(parsed, ["zoom"]);
 	if (!isZoomConstant && !supportsZoomExpression(propertySpec)) return error([new ExpressionParsingError("", "zoom expressions not supported")]);
+	if (!isGlobalPropertyConstant(parsed, ["pitch", "bearing"])) return error([new ExpressionParsingError("", "\"pitch\" and \"bearing\" expressions are only supported in symbol layer filters.")]);
 	const zoomCurve = findZoomCurve(parsed);
 	if (!zoomCurve && !isZoomConstant) return error([new ExpressionParsingError("", "\"zoom\" expression may only be used as input to a top-level \"step\" or \"interpolate\" expression.")]);
 	else if (zoomCurve instanceof ExpressionParsingError) return error([zoomCurve]);
@@ -5011,9 +5517,11 @@ function getDefaultValue(spec) {
 	}
 }
 function addGlobalState(globals, globalState) {
-	const { zoom, heatmapDensity, elevation, lineProgress, isSupportedScript, accumulated } = globals ?? {};
+	const { zoom, pitch, bearing, heatmapDensity, elevation, lineProgress, isSupportedScript, accumulated } = globals ?? {};
 	return {
 		zoom,
+		pitch,
+		bearing,
 		heatmapDensity,
 		elevation,
 		lineProgress,
@@ -5165,6 +5673,7 @@ function validateFunction(options) {
 			if (getType(value[0]) !== "object") return [new ValidationError(key, value, `object expected, ${getType(value[0])} found`)];
 			if (value[0].zoom === void 0) return [new ValidationError(key, value, "object stop key must have zoom")];
 			if (value[0].value === void 0) return [new ValidationError(key, value, "object stop key must have value")];
+			if (getType(value[0].zoom) !== "number") return [new ValidationError(`${key}[0].zoom`, value[0].zoom, `number expected, ${getType(value[0].zoom)} found`)];
 			if (previousStopDomainZoom && previousStopDomainZoom > unbundle(value[0].zoom)) return [new ValidationError(key, value[0].zoom, "stop zoom values must appear in ascending order")];
 			if (unbundle(value[0].zoom) !== previousStopDomainZoom) {
 				previousStopDomainZoom = unbundle(value[0].zoom);
@@ -5241,6 +5750,7 @@ function validateExpression(options) {
 	if (options.expressionContext === "property" && options.propertyKey === "text-font" && !expressionObj.outputDefined()) return [new ValidationError(options.key, options.value, `Invalid data expression for "${options.propertyKey}". Output values must be contained as literals within the expression.`)];
 	if (options.expressionContext === "property" && options.propertyType === "layout" && !isStateConstant(expressionObj)) return [new ValidationError(options.key, options.value, "\"feature-state\" data expressions are not supported with layout properties.")];
 	if (options.expressionContext === "filter" && !isStateConstant(expressionObj)) return [new ValidationError(options.key, options.value, "\"feature-state\" data expressions are not supported with filters.")];
+	if (!(options.expressionContext === "filter" && options.layerType === "symbol") && !isGlobalPropertyConstant(expressionObj, ["pitch", "bearing"])) return [new ValidationError(options.key, options.value, "\"pitch\" and \"bearing\" expressions are only supported in symbol layer filters.")];
 	if (options.expressionContext && options.expressionContext.indexOf("cluster") === 0) {
 		if (!isGlobalPropertyConstant(expressionObj, ["zoom", "feature-state"])) return [new ValidationError(options.key, options.value, "\"zoom\" and \"feature-state\" expressions are not supported with cluster properties.")];
 		if (options.expressionContext === "cluster-initial" && !isFeatureConstant(expressionObj)) return [new ValidationError(options.key, options.value, "Feature data expressions are not supported with initial expression part of cluster properties.")];
@@ -5407,10 +5917,11 @@ function validateNoMixedLegacyFilter(options, value) {
 function validateFilter(options) {
 	const value = deepUnbundle(options.value);
 	if (!isExpressionFilter(value)) return validateNonExpressionFilter(options);
-	return [...validateNoMixedLegacyFilter(options, value), ...validateExpression(extendBy({}, options, {
+	return [...validateNoMixedLegacyFilter(options, value), ...validateExpression({
+		...options,
 		expressionContext: "filter",
 		valueSpec: { value: "boolean" }
-	}))];
+	})];
 }
 function validateNonExpressionFilter(options) {
 	const value = options.value;
@@ -5478,17 +5989,17 @@ function validateProperty(options, propertyType) {
 	const styleSpec = options.styleSpec;
 	const value = options.value;
 	const propertyKey = options.objectKey;
-	const layerSpec = styleSpec[`${propertyType}_${options.layerType}`];
+	const layerSpec = typeof options.layerType === "string" ? getOwn(styleSpec, `${propertyType}_${options.layerType}`) : void 0;
 	if (!layerSpec) return [];
 	const transitionMatch = propertyKey.match(transitionPropertyRegExp);
-	if (propertyType === "paint" && transitionMatch && layerSpec[transitionMatch[1]] && layerSpec[transitionMatch[1]].transition) return validateSpec({
+	if (propertyType === "paint" && transitionMatch && getOwn(layerSpec, transitionMatch[1])?.transition) return validateSpec({
 		key,
 		value,
 		valueSpec: styleSpec.transition,
 		style,
 		styleSpec
 	});
-	const valueSpec = options.valueSpec || layerSpec[propertyKey];
+	const valueSpec = options.valueSpec || getOwn(layerSpec, propertyKey);
 	if (!valueSpec) return [new ValidationError(key, value, `unknown property "${propertyKey}"`)];
 	let tokenMatch;
 	if (getType(value) === "string" && supportsPropertyExpression(valueSpec) && !valueSpec.tokens && (tokenMatch = /^{([^}]+)}$/.exec(value))) return [new ValidationError(key, value, `"${propertyKey}" does not support interpolation syntax\nUse an identity property function instead: \`{ "type": "identity", "property": ${JSON.stringify(tokenMatch[1])} }\`.`)];
@@ -5530,7 +6041,7 @@ function validateLayer(options) {
 		const layerId = unbundle(layer.id);
 		for (let i = 0; i < options.arrayIndex; i++) {
 			const otherLayer = style.layers[i];
-			if (unbundle(otherLayer.id) === layerId) errors.push(new ValidationError(key, layer.id, `duplicate layer id "${layer.id}", previously used at line ${otherLayer.id.__line__}`));
+			if (getType(otherLayer) === "object" && unbundle(otherLayer.id) === layerId) errors.push(new ValidationError(key, layer.id, `duplicate layer id "${toDisplayString(layer.id)}", previously used at line ${otherLayer.id.__line__}`));
 		}
 	}
 	if ("ref" in layer) {
@@ -5545,27 +6056,28 @@ function validateLayer(options) {
 		});
 		let parent;
 		style.layers.forEach((layer) => {
-			if (unbundle(layer.id) === ref) parent = layer;
+			if (getType(layer) === "object" && unbundle(layer.id) === ref) parent = layer;
 		});
-		if (!parent) errors.push(new ValidationError(key, layer.ref, `ref layer "${ref}" not found`));
+		if (!parent) errors.push(new ValidationError(key, layer.ref, `ref layer "${toDisplayString(ref)}" not found`));
 		else if (parent.ref) errors.push(new ValidationError(key, layer.ref, "ref cannot reference another ref layer"));
 		else type = unbundle(parent.type);
 	} else if (type !== "background") {
 		if (!layer.source) errors.push(new ValidationError(key, layer, "missing required property \"source\""));
 		else {
-			const source = style.sources && style.sources[layer.source];
+			const sourceId = toDisplayString(layer.source);
+			const source = style.sources && getOwn(style.sources, sourceId);
 			const sourceType = source && unbundle(source.type);
-			if (!source) errors.push(new ValidationError(key, layer.source, `source "${layer.source}" not found`));
-			else if (sourceType === "vector" && type === "raster") errors.push(new ValidationError(key, layer.source, `layer "${layer.id}" requires a raster source`));
-			else if (sourceType !== "raster-dem" && type === "hillshade") errors.push(new ValidationError(key, layer.source, `layer "${layer.id}" requires a raster-dem source`));
-			else if (sourceType !== "raster-dem" && type === "color-relief") errors.push(new ValidationError(key, layer.source, `layer "${layer.id}" requires a raster-dem source`));
-			else if (sourceType === "raster" && type !== "raster") errors.push(new ValidationError(key, layer.source, `layer "${layer.id}" requires a vector source`));
-			else if (sourceType === "vector" && !layer["source-layer"]) errors.push(new ValidationError(key, layer, `layer "${layer.id}" must specify a "source-layer"`));
+			if (!source) errors.push(new ValidationError(key, layer.source, `source "${sourceId}" not found`));
+			else if (sourceType === "vector" && type === "raster") errors.push(new ValidationError(key, layer.source, `layer "${toDisplayString(layer.id)}" requires a raster source`));
+			else if (sourceType !== "raster-dem" && type === "hillshade") errors.push(new ValidationError(key, layer.source, `layer "${toDisplayString(layer.id)}" requires a raster-dem source`));
+			else if (sourceType !== "raster-dem" && type === "color-relief") errors.push(new ValidationError(key, layer.source, `layer "${toDisplayString(layer.id)}" requires a raster-dem source`));
+			else if (sourceType === "raster" && type !== "raster") errors.push(new ValidationError(key, layer.source, `layer "${toDisplayString(layer.id)}" requires a vector source`));
+			else if (sourceType === "vector" && !layer["source-layer"]) errors.push(new ValidationError(key, layer, `layer "${toDisplayString(layer.id)}" must specify a "source-layer"`));
 			else if (sourceType === "raster-dem" && type !== "hillshade" && type !== "color-relief") errors.push(new ValidationError(key, layer.source, "raster-dem source can only be used with layer type 'hillshade' or 'color-relief'."));
-			else if (type === "line" && layer.paint && layer.paint["line-gradient"] && (sourceType !== "geojson" || !source.lineMetrics)) errors.push(new ValidationError(key, layer, `layer "${layer.id}" specifies a line-gradient, which requires a GeoJSON source with \`lineMetrics\` enabled.`));
+			else if (type === "line" && layer.paint && layer.paint["line-gradient"] && (sourceType !== "geojson" || !source.lineMetrics)) errors.push(new ValidationError(key, layer, `layer "${toDisplayString(layer.id)}" specifies a line-gradient, which requires a GeoJSON source with \`lineMetrics\` enabled.`));
 		}
 	}
-	if (type === "raster" && layer.paint?.resampling && layer.paint?.["raster-resampling"]) errors.push(new ValidationError(key, layer.paint, `layer "${layer.id}" redundantly specifies "resampling" and "raster-resampling" paint properties, but only one is allowed. It is advised to use "resampling".`));
+	if (type === "raster" && layer.paint?.resampling && layer.paint?.["raster-resampling"]) errors.push(new ValidationError(key, layer.paint, `layer "${toDisplayString(layer.id)}" redundantly specifies "resampling" and "raster-resampling" paint properties, but only one is allowed. It is advised to use "resampling".`));
 	errors = errors.concat(validateObject({
 		key,
 		value: layer,
@@ -5589,7 +6101,12 @@ function validateLayer(options) {
 					objectKey: "type"
 				});
 			},
-			filter: validateFilter,
+			filter(options) {
+				return validateFilter({
+					layerType: type,
+					...options
+				});
+			},
 			layout(options) {
 				return validateObject({
 					layer,
@@ -5599,7 +6116,10 @@ function validateLayer(options) {
 					styleSpec: options.styleSpec,
 					validateSpec: options.validateSpec,
 					objectElementValidators: { "*"(options) {
-						return validateLayoutProperty(extendBy({ layerType: type }, options));
+						return validateLayoutProperty({
+							layerType: type,
+							...options
+						});
 					} }
 				});
 			},
@@ -5612,7 +6132,10 @@ function validateLayer(options) {
 					styleSpec: options.styleSpec,
 					validateSpec: options.validateSpec,
 					objectElementValidators: { "*"(options) {
-						return validatePaintProperty(extendBy({ layerType: type }, options));
+						return validatePaintProperty({
+							layerType: type,
+							...options
+						});
 					} }
 				});
 			}
@@ -5649,9 +6172,9 @@ function validateRasterDEMSource(options) {
 		"blueFactor",
 		"baseShift"
 	];
-	const encodingName = options.value.encoding ? `"${options.value.encoding}"` : "Default";
+	const encodingName = options.value.encoding ? `"${toDisplayString(options.value.encoding)}"` : "Default";
 	for (const key in rasterDEM) if (!isCustomEncoding && customEncodingKeys.includes(key)) errors.push(new ValidationError(key, rasterDEM[key], `In "${sourceName}": "${key}" is only valid when "encoding" is set to "custom". ${encodingName} encoding found`));
-	else if (rasterDEMSpec[key]) errors = errors.concat(options.validateSpec({
+	else if (getOwn(rasterDEMSpec, key)) errors = errors.concat(options.validateSpec({
 		key,
 		value: rasterDEM[key],
 		valueSpec: rasterDEMSpec[key],
@@ -5670,6 +6193,7 @@ function validateSource(options) {
 	const styleSpec = options.styleSpec;
 	const style = options.style;
 	const validateSpec = options.validateSpec;
+	if (getType(value) !== "object") return [new ValidationError(key, value, `object expected, ${getType(value)} found`)];
 	if (!value.type) return [new ValidationError(key, value, "\"type\" is required")];
 	const type = unbundle(value.type);
 	let errors;
@@ -5705,25 +6229,36 @@ function validateSource(options) {
 				validateSpec,
 				objectElementValidators
 			});
-			if (value.cluster) for (const prop in value.clusterProperties) {
-				const [operator, mapExpr] = value.clusterProperties[prop];
-				const reduceExpr = typeof operator === "string" ? [
-					operator,
-					["accumulated"],
-					["get", prop]
-				] : operator;
-				errors.push(...validateExpression({
-					key: `${key}.${prop}.map`,
-					value: mapExpr,
-					validateSpec,
-					expressionContext: "cluster-map"
-				}));
-				errors.push(...validateExpression({
-					key: `${key}.${prop}.reduce`,
-					value: reduceExpr,
-					validateSpec,
-					expressionContext: "cluster-reduce"
-				}));
+			if (value.cluster && value.clusterProperties !== void 0) {
+				if (getType(value.clusterProperties) !== "object") {
+					errors.push(new ValidationError(`${key}.clusterProperties`, value.clusterProperties, `object expected, ${getType(value.clusterProperties)} found`));
+					return errors;
+				}
+				for (const prop in value.clusterProperties) {
+					const clusterProperty = value.clusterProperties[prop];
+					if (getType(clusterProperty) !== "array") {
+						errors.push(new ValidationError(`${key}.${prop}`, clusterProperty, `array expected, ${getType(clusterProperty)} found`));
+						continue;
+					}
+					const [operator, mapExpr] = clusterProperty;
+					const reduceExpr = typeof operator === "string" ? [
+						operator,
+						["accumulated"],
+						["get", prop]
+					] : operator;
+					errors.push(...validateExpression({
+						key: `${key}.${prop}.map`,
+						value: mapExpr,
+						validateSpec,
+						expressionContext: "cluster-map"
+					}));
+					errors.push(...validateExpression({
+						key: `${key}.${prop}.reduce`,
+						value: reduceExpr,
+						validateSpec,
+						expressionContext: "cluster-reduce"
+					}));
+				}
 			}
 			return errors;
 		case "video": return validateObject({
@@ -5789,7 +6324,7 @@ function validateLight(options) {
 	}
 	for (const key in light) {
 		const transitionMatch = key.match(transitionPropertyRegExp);
-		if (transitionMatch && lightSpec[transitionMatch[1]] && lightSpec[transitionMatch[1]].transition) errors = errors.concat(options.validateSpec({
+		if (transitionMatch && getOwn(lightSpec, transitionMatch[1])?.transition) errors = errors.concat(options.validateSpec({
 			key,
 			value: light[key],
 			valueSpec: styleSpec.transition,
@@ -5797,7 +6332,7 @@ function validateLight(options) {
 			style,
 			styleSpec
 		}));
-		else if (lightSpec[key]) errors = errors.concat(options.validateSpec({
+		else if (getOwn(lightSpec, key)) errors = errors.concat(options.validateSpec({
 			key,
 			value: light[key],
 			valueSpec: lightSpec[key],
@@ -5821,14 +6356,14 @@ function validateSky(options) {
 	let errors = [];
 	for (const key in sky) {
 		const transitionMatch = key.match(transitionPropertyRegExp);
-		if (transitionMatch && skySpec[transitionMatch[1]] && skySpec[transitionMatch[1]].transition) errors = errors.concat(options.validateSpec({
+		if (transitionMatch && getOwn(skySpec, transitionMatch[1])?.transition) errors = errors.concat(options.validateSpec({
 			key,
 			value: sky[key],
 			valueSpec: styleSpec.transition,
 			style,
 			styleSpec
 		}));
-		else if (skySpec[key]) errors = errors.concat(options.validateSpec({
+		else if (getOwn(skySpec, key)) errors = errors.concat(options.validateSpec({
 			key,
 			value: sky[key],
 			valueSpec: skySpec[key],
@@ -5852,7 +6387,7 @@ function validateTerrain(options) {
 		errors = errors.concat([new ValidationError("terrain", terrain, `object expected, ${rootType} found`)]);
 		return errors;
 	}
-	for (const key in terrain) if (terrainSpec[key]) errors = errors.concat(options.validateSpec({
+	for (const key in terrain) if (getOwn(terrainSpec, key)) errors = errors.concat(options.validateSpec({
 		key,
 		value: terrain[key],
 		valueSpec: terrainSpec[key],
@@ -5975,6 +6510,10 @@ function validateSprite(options) {
 		const allSpriteIds = [];
 		const allSpriteURLs = [];
 		for (const i in sprite) {
+			if (getType(sprite[i]) !== "object") {
+				errors.push(new ValidationError(`${key}[${i}]`, sprite[i], `object expected, ${getType(sprite[i])} found`));
+				continue;
+			}
 			if (sprite[i].id && allSpriteIds.includes(sprite[i].id)) errors.push(new ValidationError(key, sprite, `all the sprites' ids must be unique, but ${sprite[i].id} is duplicated`));
 			allSpriteIds.push(sprite[i].id);
 			if (sprite[i].url && allSpriteURLs.includes(sprite[i].url)) errors.push(new ValidationError(key, sprite, `all the sprites' URLs must be unique, but ${sprite[i].url} is duplicated`));
@@ -6008,7 +6547,7 @@ function validateProjection(options) {
 	if (projection === void 0) return [];
 	else if (rootType !== "object") return [new ValidationError("projection", projection, `object expected, ${rootType} found`)];
 	let errors = [];
-	for (const key in projection) if (projectionSpec[key]) errors = errors.concat(options.validateSpec({
+	for (const key in projection) if (getOwn(projectionSpec, key)) errors = errors.concat(options.validateSpec({
 		key,
 		value: projection[key],
 		valueSpec: projectionSpec[key],
@@ -6143,13 +6682,9 @@ var v8_default = {
 			},
 			"default": "xyz"
 		},
-		"emptyResponse": {
-			"type": "enum",
-			"values": {
-				"blank": {},
-				"missing": {}
-			},
-			"default": "blank"
+		"sparse": {
+			"type": "boolean",
+			"default": false
 		},
 		"minzoom": {
 			"type": "number",
@@ -6218,14 +6753,6 @@ var v8_default = {
 			},
 			"default": "xyz"
 		},
-		"emptyResponse": {
-			"type": "enum",
-			"values": {
-				"blank": {},
-				"missing": {}
-			},
-			"default": "blank"
-		},
 		"attribution": { "type": "string" },
 		"volatile": {
 			"type": "boolean",
@@ -6267,14 +6794,6 @@ var v8_default = {
 			"type": "number",
 			"default": 512,
 			"units": "pixels"
-		},
-		"emptyResponse": {
-			"type": "enum",
-			"values": {
-				"blank": {},
-				"missing": {}
-			},
-			"default": "blank"
 		},
 		"attribution": { "type": "string" },
 		"encoding": {
@@ -7269,7 +7788,12 @@ var v8_default = {
 		"type": "boolean",
 		"expression": {
 			"interpolated": false,
-			"parameters": ["zoom", "feature"]
+			"parameters": [
+				"zoom",
+				"feature",
+				"pitch",
+				"bearing"
+			]
 		},
 		"property-type": "data-driven"
 	},
@@ -7329,7 +7853,9 @@ var v8_default = {
 			"values": {
 				"rgb": {},
 				"lab": {},
-				"hcl": {}
+				"hcl": {},
+				"oklch": {},
+				"oklab": {}
 			},
 			"default": "rgb"
 		},
@@ -7564,7 +8090,17 @@ var v8_default = {
 				"luminosity": {},
 				"plus-lighter": {},
 				"screen": {},
-				"overlay": {}
+				"overlay": {},
+				"difference": {},
+				"exclusion": {},
+				"soft-light": {},
+				"hard-light": {},
+				"darken": {},
+				"lighten": {},
+				"color-dodge": {},
+				"color-burn": {},
+				"hue": {},
+				"saturation": {}
 			},
 			"default": "normal",
 			"property-type": "constant",
@@ -7633,6 +8169,17 @@ var v8_default = {
 				"parameters": ["zoom", "feature"]
 			},
 			"property-type": "cross-faded-data-driven"
+		},
+		"fill-rounded-corner-distance": {
+			"type": "number",
+			"default": 0,
+			"minimum": 0,
+			"units": "meters",
+			"expression": {
+				"interpolated": true,
+				"parameters": ["zoom"]
+			},
+			"property-type": "data-constant"
 		}
 	},
 	"paint_fill-extrusion": {
@@ -7644,9 +8191,13 @@ var v8_default = {
 			"transition": true,
 			"expression": {
 				"interpolated": true,
-				"parameters": ["zoom"]
+				"parameters": [
+					"zoom",
+					"feature",
+					"feature-state"
+				]
 			},
-			"property-type": "data-constant"
+			"property-type": "data-driven"
 		},
 		"fill-extrusion-color": {
 			"type": "color",
@@ -7780,7 +8331,17 @@ var v8_default = {
 				"luminosity": {},
 				"plus-lighter": {},
 				"screen": {},
-				"overlay": {}
+				"overlay": {},
+				"difference": {},
+				"exclusion": {},
+				"soft-light": {},
+				"hard-light": {},
+				"darken": {},
+				"lighten": {},
+				"color-dodge": {},
+				"color-burn": {},
+				"hue": {},
+				"saturation": {}
 			},
 			"default": "normal",
 			"property-type": "constant",
@@ -8417,7 +8978,17 @@ var v8_default = {
 				"luminosity": {},
 				"plus-lighter": {},
 				"screen": {},
-				"overlay": {}
+				"overlay": {},
+				"difference": {},
+				"exclusion": {},
+				"soft-light": {},
+				"hard-light": {},
+				"darken": {},
+				"lighten": {},
+				"color-dodge": {},
+				"color-burn": {},
+				"hue": {},
+				"saturation": {}
 			},
 			"default": "normal",
 			"property-type": "constant",
@@ -8904,7 +9475,10 @@ function validate(options) {
 	if (valueSpec.expression && isFunction(unbundle(value))) return validateFunction(options);
 	else if (valueSpec.expression && isExpression(deepUnbundle(value))) return validateExpression(options);
 	else if (valueSpec.type && VALIDATORS[valueSpec.type]) return VALIDATORS[valueSpec.type](options);
-	else return validateObject(extendBy({}, options, { valueSpec: valueSpec.type ? styleSpec[valueSpec.type] : valueSpec }));
+	else return validateObject({
+		...options,
+		valueSpec: valueSpec.type ? styleSpec[valueSpec.type] : valueSpec
+	});
 }
 // src/reference/latest.ts
 const latest = v8_default;
@@ -8947,7 +9521,7 @@ function validateStyleMin(style, styleSpec = latest) {
 			}
 		}
 	}));
-	if (style["constants"]) errors = errors.concat(validateConstants({
+	if (style?.["constants"]) errors = errors.concat(validateConstants({
 		key: "constants",
 		value: style["constants"],
 		style,
@@ -9689,23 +10263,32 @@ validateStyleMin.layer;
 validateStyleMin.filter;
 validateStyleMin.paintProperty;
 validateStyleMin.layoutProperty;
+// bin/read_stdin.ts
+async function readStdin() {
+	let input = "";
+	process.stdin.setEncoding("utf8");
+	for await (const chunk of process.stdin) input += chunk;
+	return input;
+}
 // bin/gl-style-validate.ts
 const argv = (0, import_minimist.default)(process.argv.slice(2), { boolean: "json" });
 if (argv.help || argv.h || !argv._.length && process.stdin.isTTY) help();
 else {
 	let status = 0;
 	if (!argv._.length) argv._.push("/dev/stdin");
-	argv._.forEach((file) => {
-		const errors = validateStyle(readFileSync(file === "/dev/stdin" ? 0 : file, "utf8"));
-		if (errors.length) {
-			if (argv.json) process.stdout.write(JSON.stringify(errors, null, 2));
-			else errors.forEach((e) => {
-				console.log("%s:%d: %s", file, e.line, e.message);
-			});
-			status = 1;
-		}
+	(argv._.includes("/dev/stdin") ? readStdin() : Promise.resolve("")).then((stdin) => {
+		argv._.forEach((file) => {
+			const errors = validateStyle(file === "/dev/stdin" ? stdin : readFileSync(file, "utf8"));
+			if (errors.length) {
+				if (argv.json) process.stdout.write(JSON.stringify(errors, null, 2));
+				else errors.forEach((e) => {
+					console.log("%s:%d: %s", file, e.line, e.message);
+				});
+				status = 1;
+			}
+		});
+		process.exit(status);
 	});
-	process.exit(status);
 }
 function help() {
 	console.log("usage:");

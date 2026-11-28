@@ -39,7 +39,7 @@ __all__ = [
 _SLD_SCHEMAS = Path(__file__).parent / "schemas" / "sld"
 
 #: Version of ``@maplibre/maplibre-gl-style-spec`` whose validator is shipped.
-MAPLIBRE_VALIDATOR_VERSION = "26.6.0"
+MAPLIBRE_VALIDATOR_VERSION = "27.0.0"
 _MAPLIBRE_VALIDATOR = (
     Path(__file__).parent / "_vendor" / "maplibre_style_spec" / "gl-style-validate.mjs"
 )

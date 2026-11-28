@@ -2,14 +2,14 @@
 
 `gl-style-validate.mjs` is the validator of the MapLibre style specification,
 `dist/gl-style-validate.mjs` of the npm package
-`@maplibre/maplibre-gl-style-spec` **26.6.0**, copied unchanged. It is a single
+`@maplibre/maplibre-gl-style-spec` **27.0.0**, copied unchanged. It is a single
 self-contained ES module (its dependencies are bundled in it) and imports only
 Node's built-in modules; `pycartosym.validation.maplibre_errors` runs it with
 `node`, under Node's permission model (read access to this file and to the
 style only: no writing, no child process, no worker).
 
-- npm tarball integrity: `sha512-4ECXBhVGAXgPvUOQNyKotfCDTs+s9DgxIb7vPTw5tz34VhobO3VS4qSI4KKtMJ+rCjxlfx/yZltleznb93XukQ==`
-- `gl-style-validate.mjs` SHA-256: `40a092b5488d75492d3ac6e971eb9656ff177b277df3e99f1411d769c77f0ee5`
+- npm tarball integrity: `sha512-hNd4aBbIyPmIgCxftG5vIknRa0oSG1aJ349pziQj29iH6OSdplWxibkebHw2WPuKpq8VBNx3bJtC9oKpSxyyoQ==`
+- `gl-style-validate.mjs` SHA-256: `efa0ab93c190433bf278647a1d7a5c0705a973b01f76c78eff126b77369f2ec8`
   (checked by `tests/test_validation.py`)
 - Licence: `LICENSE.txt` (BSD 3-Clause for MapLibre, and the notices of the bundled code),
   from the same package.

@@ -126,7 +126,7 @@ class TestMaplibre:
 
         digest = hashlib.sha256(VALIDATOR.read_bytes()).hexdigest()
         assert digest == (
-            "40a092b5488d75492d3ac6e971eb9656ff177b277df3e99f1411d769c77f0ee5"
+            "efa0ab93c190433bf278647a1d7a5c0705a973b01f76c78eff126b77369f2ec8"
         )
         readme = (VALIDATOR.parent / "README.md").read_text(encoding="utf-8")
         assert digest in readme

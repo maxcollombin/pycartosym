@@ -85,7 +85,7 @@ Exit statuses: 0 success, 1 usage, 2 file not found, 3 invalid input (or output 
 
 SLD/SE validation needs the `sld` extra (lxml), as SLD conversion does;
 GeoServer `<VendorOption>`s are accepted where GeoServer reads them. MapLibre
-validation runs the specification's own validator (version 26.6.0, shipped in
+validation runs the specification's own validator (version 27.0.0, shipped in
 the package) with Node.js 22.13 or later; nothing is downloaded, and Node runs
 it under its permission model, with read access to the style only.
 
