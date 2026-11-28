@@ -291,6 +291,10 @@ def _operand_to_xml(operand: Any) -> etree._Element:
 
 def _expr_to_filter_xml(expr: Any) -> etree._Element:
     """Recursively build the predicate subtree for one selector expression."""
+    if isinstance(expr, dict) and set(expr) == {"property"}:
+        # A boolean property used as a selector (`[visible]`) is selected
+        # exactly when it is true.
+        expr = {"op": "=", "args": [expr, True]}
     if not isinstance(expr, dict) or "op" not in expr:
         raise NotImplementedError(f"Unsupported selector expression: {expr!r}")
 
