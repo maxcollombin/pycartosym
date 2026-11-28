@@ -18,11 +18,13 @@ import subprocess
 
 import pytest
 
+from pycartosym.validation import MAPLIBRE_VALIDATOR_PACKAGE
+
 # Pinned, so that npx finds the package in its cache (`--prefer-offline`)
 # instead of asking the registry for the latest version on every call, and so
 # that a new release of the specification cannot change the result unnoticed.
 # The CI caches ~/.npm under this version (.github/workflows/ci.yml).
-_PACKAGE = "@maplibre/maplibre-gl-style-spec@26.6.0"
+_PACKAGE = MAPLIBRE_VALIDATOR_PACKAGE
 _BIN = "gl-style-validate"
 
 

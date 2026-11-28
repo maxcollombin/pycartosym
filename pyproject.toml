@@ -39,7 +39,6 @@ dev = [
     "black",
     "ruff>=0.6",
     "mypy",
-    "xmlschema>=3.0",
     "pytest-xdist>=3.6",
     "towncrier>=26.9.0",
 ]
@@ -72,7 +71,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-pycartosym = ["*.md", "schemas/*.json"]
+pycartosym = ["*.md", "schemas/*.json", "schemas/sld/**/*.xsd", "schemas/sld/*/README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

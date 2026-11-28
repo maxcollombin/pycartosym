@@ -269,16 +269,31 @@ class TestCliFixes:
         assert "exists" in r.stderr
         assert out.read_text(encoding="utf-8") == "keep"
 
-    def test_validate_refuses_a_target_it_cannot_check(self, tmp_path: Path):
+    def test_validate_checks_sld_output(self, tmp_path: Path):
         r = run(
-            str(EXAMPLES / "0-basic.cscss"),
+            str(EXAMPLES / "13-vector-point-circle.cscss"),
             "-o",
             str(tmp_path / "x.sld"),
             "--validate",
         )
+        assert r.returncode == 0, r.stderr
+        assert (tmp_path / "x.sld").exists()
+
+    def test_validate_maplibre_without_the_validator_is_refused(self, tmp_path: Path):
+        import os
+
+        r = run(
+            str(EXAMPLES / "13-vector-point-circle.cscss"),
+            "-t",
+            "maplibre",
+            "-o",
+            str(tmp_path / "x.maplibre.json"),
+            "--validate",
+            env={**os.environ, "PATH": str(Path(sys.executable).parent)},
+        )
         assert r.returncode == 1
-        assert "--validate" in r.stderr
-        assert not (tmp_path / "x.sld").exists()
+        assert "gl-style-validate" in r.stderr
+        assert not (tmp_path / "x.maplibre.json").exists()
 
     def test_validate_checks_cartosym_css_output(self, tmp_path: Path):
         src = tmp_path / "x.cs.json"

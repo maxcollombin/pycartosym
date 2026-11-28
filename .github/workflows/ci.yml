@@ -52,10 +52,10 @@ jobs:
           cache-dependency-glob: uv.lock
           python-version: ${{ matrix.python-version }}
       - run: uv sync --all-extras --locked
-      # The MapLibre tests run gl-style-validate through npx, pinned in
-      # tests/_maplibre_spec.py; caching ~/.npm saves the download.
+      # The MapLibre tests run gl-style-validate through npx, version pinned in
+      # src/pycartosym/validation.py; caching ~/.npm saves the download.
       - uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles('tests/_maplibre_spec.py') }}
+          key: npm-${{ runner.os }}-${{ hashFiles('tests/_maplibre_spec.py', 'src/pycartosym/validation.py') }}
       - run: uv run pytest -n auto
