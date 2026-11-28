@@ -81,6 +81,25 @@ def _parse_resource_string(inner: str) -> dict:
     return result
 
 
+def _character_value(text: str, expr_ctx: Any = None) -> Any:
+    """Convert a CartoSym-CSS character value to CS-JSON.
+
+    A quoted literal (``'a.svg'``) becomes the plain string, a bare
+    identifier (``kind``) a property reference, and anything else
+    (``concatenate('symbols/', kind, '.svg')``) the CQL2-JSON of the
+    expression. When the parser already stripped the quotes of *text*, its
+    ANTLR context *expr_ctx* tells that it was a literal.
+    """
+    t = text.strip()
+    if expr_ctx is not None and expr_ctx.getText()[:1] in ("'", '"'):
+        return text
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
+        return t[1:-1]
+    if _IDENTIFIER_RE.match(t):
+        return {"property": t}
+    return convert_property_expression(t) or {"property": t}
+
+
 def _parse_hotspot_string(s: str) -> Any:
     """Convert ``'N unit N unit'`` (e.g. ``'50 pc 50 pc'``) to a unitPoint array.
 
@@ -209,6 +228,24 @@ def _color_value(text: str) -> Any:
     return parsed
 
 
+def _opacity_value(text: str) -> float | dict | None:
+    """Parse an ``opacity`` value: a number, or an expression as CQL2-JSON.
+
+    Returns ``None`` (with a warning) for anything else, so the opacity is not
+    dropped without a trace.
+    """
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    expr = convert_property_expression(text)
+    if expr is None and _IDENTIFIER_RE.match(text.strip()):
+        return {"property": text.strip()}  # a bare name is a property
+    if expr is None:
+        logger.warning("opacity: cannot parse %r, ignored", text)
+    return expr
+
+
 def _coerce_font_dict(font: dict) -> None:
     """Coerce font dict string values to proper Python types in-place.
 
@@ -230,10 +267,7 @@ def _coerce_font_dict(font: dict) -> None:
         elif k in ("bold", "italic", "underline"):
             font[k] = v.lower() == "true"
         elif k == "opacity":
-            try:
-                font[k] = float(v)
-            except ValueError:
-                font[k] = v
+            font[k] = _opacity_value(v)
         elif k == "color":
             font[k] = _parse_color_value(v)
         elif k == "outline" and v.startswith("{") and v.endswith("}"):
@@ -264,10 +298,7 @@ def _coerce_outline_dict(outline: dict) -> None:
                 except ValueError:
                     outline[k] = v
         elif k == "opacity":
-            try:
-                outline[k] = float(v)
-            except ValueError:
-                outline[k] = v
+            outline[k] = _opacity_value(v)
         elif k == "color":
             outline[k] = _parse_color_value(v)
         else:
@@ -519,12 +550,9 @@ def _normalize_graphic_element(el: dict) -> None:
 
     _coerce_transform(el)
 
-    # Convert opacity string to float for any element type
+    # Convert an opacity string to a number, or an expression to CQL2-JSON
     if "opacity" in el and isinstance(el["opacity"], str):
-        try:
-            el["opacity"] = float(el["opacity"])
-        except ValueError:
-            pass
+        el["opacity"] = _opacity_value(el["opacity"])
 
     # Convert alter string to bool for any element type — every graphic
     # element inherits AlterMixin's alter: bool | None (models/symbolizers.py).
@@ -578,16 +606,8 @@ def _normalize_graphic_element(el: dict) -> None:
             if text_ctx is not None and text_ctx.getText().startswith("'"):
                 # the parser stripped the quotes: a quoted literal, not a property
                 el["text"] = el["text"]
-            elif (t.startswith("'") and t.endswith("'")) or (
-                t.startswith('"') and t.endswith('"')
-            ):
-                el["text"] = t[1:-1]  # strip quotes → literal string
-            elif _IDENTIFIER_RE.match(t):
-                # bare identifier → property reference
-                el["text"] = {"property": t}
             else:
-                # e.g. upperCase(name): an expression, not a property name
-                el["text"] = convert_property_expression(t) or {"property": t}
+                el["text"] = _character_value(t)
 
         # alignment: "left middle"  OR  { left, middle }  → ["left", "middle"]
         if "alignment" in el and isinstance(el["alignment"], str):
@@ -630,6 +650,14 @@ def _normalize_graphic_element(el: dict) -> None:
     elif el_type == "Image":
         # Convert image resource string "{uri: '...'; path: '...'; ...}" to a
         # proper resource dict as required by the schema.
+        if "image" in el and isinstance(el["image"], dict):
+            resource = el["image"]
+            res_ctx = resource.pop("_expr_ctx", {})
+            for rk, rv in list(resource.items()):
+                if rk == "alter" and isinstance(rv, str):
+                    resource[rk] = rv.strip().lower() == "true"
+                elif isinstance(rv, str):
+                    resource[rk] = _character_value(rv, res_ctx.get(rk))
         if "image" in el and isinstance(el["image"], str):
             img_str = el["image"].strip()
             if img_str.startswith("{") and img_str.endswith("}"):
