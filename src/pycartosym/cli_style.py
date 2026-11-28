@@ -43,6 +43,7 @@ class ExitCode(IntEnum):
     INPUT_INVALID = 3  # input fails to parse or validate
     UNSUPPORTED = 4  # no codec path for the requested formats
     TRANSCODE_GAP = 5  # a codec raised NotImplementedError
+    WARNINGS = 6  # --strict: the conversion reported warnings (content dropped)
 
 
 def _color_enabled() -> bool:

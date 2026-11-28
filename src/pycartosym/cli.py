@@ -179,6 +179,12 @@ def _create_convert_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="Overwrite the output file if it exists"
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit with status 6 when the conversion reports a warning (a value "
+        "dropped or not converted); the output is still written",
+    )
+    parser.add_argument(
         "--from-format",
         choices=_ALL_FORMATS,
         help="Source format (auto-detected from the file extension if omitted; "
@@ -355,6 +361,9 @@ def convert_command(args) -> int:
             error(f"{input_path}: {problem}")
             return ExitCode.INPUT_INVALID
 
+    warnings = _WarningCounter()
+    if args.strict:
+        logging.getLogger().addHandler(warnings)
     try:
         output_str = _run_conversion(converter, args, from_format, to_format)
     except CartoSymSyntaxError as e:
@@ -386,7 +395,23 @@ def convert_command(args) -> int:
                 error(f"output {args.output}: {problem}")
                 return ExitCode.INPUT_INVALID
         success(f"{input_path} → {args.output}")
+    if args.strict:
+        logging.getLogger().removeHandler(warnings)
+        if warnings.count:
+            error(f"--strict: the conversion reported {warnings.count} warning(s)")
+            return ExitCode.WARNINGS
     return ExitCode.OK
+
+
+class _WarningCounter(logging.Handler):
+    """Count the warnings logged during a conversion, for ``--strict``."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.count += 1
 
 
 class _UnsupportedConversion(Exception):
