@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
+### Added
+
+- CLI: `cartosym validate` and `--validate` check SLD/SE against the OGC schemas (SLD 1.0.0, SLD/SE 1.1.0, shipped with the package, validated by lxml; GeoServer `<VendorOption>`s by GeoServer's rules) and MapLibre styles with the specification's validator, shipped with the package and run by Node.js 22.13 or later under its permission model. `--validate` also checks an SLD/SE or MapLibre input before converting it; for these formats it checked nothing, without saying so. `pycartosym.validation` exposes `sld_errors()` and `maplibre_errors()` (#293).
+- CLI: `-` reads the input from stdin; a `.json` or `.xml` input (and stdin) is recognised from its content (CartoSym-JSON, MapLibre, SLD/SE, else CartoSym-CSS).
+- CLI: `-f`/`--from` and `-t`/`--to`, short forms of `--from-format` and `--to-format`.
+- CLI: `cartosym convert` names the conversion command, which stays the default (`cartosym IN -o OUT` still works); `cartosym --help` lists the commands.
+- CLI: several inputs convert into a folder (`cartosym *.cscss -t csjson -o out/`); `validate` checks several files. The exit status is the highest of the files.
+- `python -m pycartosym` runs the CLI, and `pycartosym.cli.main()` takes the argument list.
+
+### Changed
+
+- CLI: `validate` on a CartoSym-CSS file also gives the number of metadata entries and styling rules (`--json`: `metadata`, `stylingRules`).
+- CLI: without `-o` (or with `-o -`), the result is printed to stdout, as with `--print`; it was an error. `--print` now only adds stdout when writing a file.
+
+### Deprecated
+
+- CLI: `cartosym parse` is an alias of `cartosym validate` and warns; it will be removed in a later minor release.
+
+### Fixed
+
+- CLI: `--log-level` accepts the level in any case (`debug`).
+- CLI: `--validate` checks CartoSym-CSS output too (it reads it back), and output printed with `--print`; it checked only a CS-JSON output file.
+- CLI: a missing output folder is created; the error was `file not found` with the output path. An existing output file is refused before the conversion runs, not after.
+- CLI: an unknown option or a bad argument exits with status 1 (usage); it exited with argparse's 2, the status of a missing file.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added
@@ -280,7 +307,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `Font` accepts `color`, `opacity` and `outline`, as the CartoSym-JSON schema defines.
 
-[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/maxcollombin/pycartosym/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/maxcollombin/pycartosym/compare/v0.6.5...v0.6.6
