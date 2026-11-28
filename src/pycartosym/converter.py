@@ -953,13 +953,13 @@ class Converter:
                             elif isinstance(ov, bool):
                                 ovf = str(ov).lower()
                             else:
-                                ovf = ov
+                                ovf = self._format_value(ov)
                             out_parts.append(f"{ok}: {ovf}")
                         fv = "{" + "; ".join(out_parts) + "}"
                     elif isinstance(v, bool):
                         fv = str(v).lower()
                     else:
-                        fv = v
+                        fv = self._format_value(v)
                     fp.append(f"{k}: {fv}")
                 font_inner = (";\n" + inner_pad + "   ").join(fp)
                 prop_lines.append(
@@ -974,8 +974,10 @@ class Converter:
             res_parts = []
             for k in ("uri", "path", "id", "type", "ext", "sprite"):
                 v = _get(image, k)
-                if v is not None:
+                if isinstance(v, str):
                     res_parts.append(f"{k}: {quote_string(v)}")
+                elif v is not None:
+                    res_parts.append(f"{k}: {self._format_value(v)}")
             if res_parts:
                 prop_lines.append(f"image: {{{'; '.join(res_parts)}}}")
 
