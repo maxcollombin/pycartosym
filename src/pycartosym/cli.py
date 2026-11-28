@@ -7,6 +7,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 from jsonschema import ValidationError
 from jsonschema import validate as jsonschema_validate
@@ -38,8 +39,21 @@ _VALUE_FLAGS = frozenset(
     {"--log-level", "-o", "--output", "--from-format", "--to-format"}
 )
 
+_LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
 _SLD_FORMATS = ["sld", "sld:1.0.0", "sld:1.1.0", "sld:geoserver"]
 _ALL_FORMATS = ["cscss", "csjson", *_SLD_FORMATS, "maplibre"]
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    """Report a usage error with :attr:`ExitCode.USAGE`.
+
+    argparse exits with status 2, which this CLI uses for a missing file.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(ExitCode.USAGE, f"{self.prog}: error: {message}\n")
 
 
 def _leading_positionals(argv: list[str]) -> list[str]:
@@ -133,7 +147,8 @@ def _add_common_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--log-level",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        type=str.upper,
+        choices=_LOG_LEVELS,
         default=None,
         help="Set the logging level (default: WARNING; overridden to WARNING "
         "by --quiet)",
@@ -142,7 +157,7 @@ def _add_common_flags(parser: argparse.ArgumentParser) -> None:
 
 def _create_convert_parser() -> argparse.ArgumentParser:
     """Parser for the default conversion mode: cartosym <input> -o <output>."""
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         prog="cartosym",
         description="CartoSym transcoder: convert between .cscss, .cs.json, SLD/SE "
         "and MapLibre",
@@ -202,7 +217,7 @@ def _create_convert_parser() -> argparse.ArgumentParser:
 
 def _create_subcommand_parser() -> argparse.ArgumentParser:
     """Parser for named subcommands: cartosym parse|validate <input>."""
-    parser = argparse.ArgumentParser(prog="cartosym", description="CartoSym transcoder")
+    parser = _ArgumentParser(prog="cartosym", description="CartoSym transcoder")
     _add_common_flags(parser)
 
     subparsers = parser.add_subparsers(dest="command")
@@ -222,7 +237,8 @@ def _create_subcommand_parser() -> argparse.ArgumentParser:
     )
     parse_parser.add_argument(
         "--log-level",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        type=str.upper,
+        choices=_LOG_LEVELS,
         default=argparse.SUPPRESS,
         help=argparse.SUPPRESS,
     )
@@ -242,7 +258,8 @@ def _create_subcommand_parser() -> argparse.ArgumentParser:
     )
     validate_parser.add_argument(
         "--log-level",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        type=str.upper,
+        choices=_LOG_LEVELS,
         default=argparse.SUPPRESS,
         help=argparse.SUPPRESS,
     )
@@ -278,9 +295,13 @@ def _report_syntax_errors(path: Path, errors: list[tuple[int, int, str]]) -> Non
 
 def _validate_csjson_instance(path: Path) -> str | None:
     """Return an error message if the CS-JSON file at *path* is invalid, else None."""
+    return _csjson_text_problem(path.read_text(encoding="utf-8"))
+
+
+def _csjson_text_problem(text: str) -> str | None:
+    """Return an error message if *text* is not valid CS-JSON, else None."""
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(text)
     except json.JSONDecodeError as e:
         return f"not valid JSON: {e}"
     schema_path = Path(__file__).parent / "schemas" / "CartoSym-JSON.schema.json"
@@ -322,7 +343,25 @@ def detect_format(path: Path) -> str | None:
 
 
 def _write_output(output: Path, text: str) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(text, encoding="utf-8")
+
+
+# Output formats that `--validate` can check: CS-JSON against the bundled
+# schema, CartoSym-CSS by reading it back with the grammar.
+_VALIDATED_FORMATS = ("csjson", "cscss")
+
+
+def _output_problem(text: str, to_format: str) -> str | None:
+    """Return an error message if the converted *text* is invalid, else None."""
+    if to_format == "csjson":
+        return _csjson_text_problem(text)
+    try:
+        CartoSymParser().parse_string(text)
+    except CartoSymSyntaxError as e:
+        first = (e.error_tuples or [(0, 0, str(e))])[0]
+        return f"not valid CartoSym-CSS: line {first[0]}: {first[2]}"
+    return None
 
 
 def convert_command(args) -> int:
@@ -349,6 +388,12 @@ def convert_command(args) -> int:
             "pass --from-format / --to-format or use recognised extensions"
         )
         return ExitCode.UNSUPPORTED
+    if args.validate and to_format not in _VALIDATED_FORMATS:
+        error(f"--validate checks CS-JSON and CartoSym-CSS output, not {to_format}")
+        return ExitCode.USAGE
+    if args.output and args.output.exists() and not args.force:
+        error(f"{args.output} exists (use --force to overwrite)")
+        return ExitCode.USAGE
 
     # CSCSS syntax is validated by the real parse inside _run_conversion
     # itself (caught below) rather than a separate throwaway parse here —
@@ -381,22 +426,21 @@ def convert_command(args) -> int:
     except Exception as e:  # noqa: BLE001 - reported to the user
         error(f"conversion failed: {e}")
         return ExitCode.INPUT_INVALID
+    finally:
+        logging.getLogger().removeHandler(warnings)
 
     if args.print:
         sys.stdout.write(output_str if output_str.endswith("\n") else output_str + "\n")
     if args.output:
-        if args.output.exists() and not args.force:
-            error(f"{args.output} exists (use --force to overwrite)")
-            return ExitCode.USAGE
         _write_output(args.output, output_str)
-        if args.validate and to_format == "csjson":
-            problem = _validate_csjson_instance(args.output)
-            if problem is not None:
-                error(f"output {args.output}: {problem}")
-                return ExitCode.INPUT_INVALID
+    if args.validate:
+        problem = _output_problem(output_str, to_format)
+        if problem is not None:
+            error(f"output {args.output or '(stdout)'}: {problem}")
+            return ExitCode.INPUT_INVALID
+    if args.output:
         success(f"{input_path} → {args.output}")
     if args.strict:
-        logging.getLogger().removeHandler(warnings)
         if warnings.count:
             error(f"--strict: the conversion reported {warnings.count} warning(s)")
             return ExitCode.WARNINGS

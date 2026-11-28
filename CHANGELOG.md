@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- CLI: an unknown option or a bad argument exits with status 1 (usage); it exited with argparse's 2, the status of a missing file.
+- CLI: `--validate` checks CartoSym-CSS output too (it reads it back), and refuses a target it cannot check (SLD/SE, MapLibre); it did nothing for them without saying so. It also checks output printed with `--print`.
+- CLI: a missing output folder is created; the error was `file not found` with the output path. An existing output file is refused before the conversion runs, not after.
+- CLI: `--log-level` accepts the level in any case (`debug`).
+
 ## [0.7.0] - 2026-11-28
 
 ### Added

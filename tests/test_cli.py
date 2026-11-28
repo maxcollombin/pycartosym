@@ -237,5 +237,49 @@ class TestLogLevel:
         # "unused.json") so argparse reports *that* usage error, not a
         # confusing misinterpretation of the convert-mode path.
         r = run("-o", "unused.json", "validate", str(EXAMPLES / "0-basic.cscss"))
-        assert r.returncode == 2
+        assert r.returncode == 1  # usage, not "file not found"
         assert "invalid choice: 'unused.json'" in r.stderr
+
+
+class TestCliFixes:
+    def test_unknown_option_exits_usage_not_not_found(self):
+        r = run("--bogus", "x.cscss")
+        assert r.returncode == 1
+        assert "unrecognized arguments" in r.stderr
+
+    def test_log_level_in_lower_case(self):
+        r = run(str(EXAMPLES / "0-basic.cscss"), "--print", "--log-level", "debug")
+        assert r.returncode == 0
+
+    def test_output_folder_is_created(self, tmp_path: Path):
+        out = tmp_path / "a" / "b" / "0-basic.cs.json"
+        r = run(str(EXAMPLES / "0-basic.cscss"), "-o", str(out))
+        assert r.returncode == 0, r.stderr
+        assert out.exists()
+
+    def test_existing_output_is_refused_before_converting(self, tmp_path: Path):
+        out = tmp_path / "x.cs.json"
+        out.write_text("keep", encoding="utf-8")
+        bad = tmp_path / "bad.cscss"
+        bad.write_text("Fill {\n  color: ;\n}\n", encoding="utf-8")
+        r = run(str(bad), "-o", str(out))
+        assert r.returncode == 1  # the existing file, not the syntax error
+        assert "exists" in r.stderr
+        assert out.read_text(encoding="utf-8") == "keep"
+
+    def test_validate_refuses_a_target_it_cannot_check(self, tmp_path: Path):
+        r = run(
+            str(EXAMPLES / "0-basic.cscss"),
+            "-o",
+            str(tmp_path / "x.sld"),
+            "--validate",
+        )
+        assert r.returncode == 1
+        assert "--validate" in r.stderr
+        assert not (tmp_path / "x.sld").exists()
+
+    def test_validate_checks_cartosym_css_output(self, tmp_path: Path):
+        src = tmp_path / "x.cs.json"
+        assert run(str(EXAMPLES / "0-basic.cscss"), "-o", str(src)).returncode == 0
+        r = run(str(src), "--print", "--validate")
+        assert r.returncode == 0, r.stderr
