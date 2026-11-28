@@ -28,6 +28,12 @@ jobs:
       - run: uv run black --check src/pycartosym/ tests/
       - run: uv run mypy src/pycartosym/
       - run: uvx --from python-kacl==0.7.7 kacl-cli verify
+      - name: Check the changelog fragments
+        run: |
+          bad=$(find changes -type f ! -name template.md.j2 ! -name README.md -printf '%f\n' \
+            | grep -Ev '^([0-9]+|\+[A-Za-z0-9_-]+)\.(added|changed|deprecated|removed|fixed|security)(\.[0-9]+)?\.md$' || true)
+          if [ -n "$bad" ]; then echo "::error::badly named fragments in changes/: $bad"; exit 1; fi
+          uv run towncrier build --draft --version 0.0.0 --date 2000-01-01 >/dev/null
 
   test:
     runs-on: ubuntu-latest

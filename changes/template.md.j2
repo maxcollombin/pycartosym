@@ -1,0 +1,14 @@
+{#- Keep a Changelog layout: "### Added" etc. under the version heading; the
+    issue goes before the final full stop, as in the earlier entries:
+    "- CLI: ... is fixed (#253)." -#}
+{%- for section, _ in sections.items() %}
+{%- for category, val in definitions.items() if category in sections[section] %}
+{{- ("" if loop.first else "\n") ~ "### " ~ definitions[category]['name'] ~ "\n\n" }}
+{%- for text, values in sections[section][category].items() %}
+{%- set issues = values | join(", ") %}
+{%- set body = text[:-1] if text.endswith(".") else text %}
+{{- "- " ~ body ~ ((" (" ~ issues ~ ")") if issues else "") ~ ".\n" }}
+{%- endfor %}
+{%- endfor %}
+{%- endfor %}
+{{- "\n" }}

@@ -1,15 +1,20 @@
 name: Publish
 
-# Manual runs (workflow_dispatch) publish to TestPyPI for a dry run;
-# publishing a GitHub Release publishes to the real PyPI. Both use PyPI
-# "Trusted Publishing" (OIDC) — no API token stored as a repo secret. See
-# https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/
-# Each target's `environment:` must be registered as that project's trusted
-# publisher on (test.)pypi.org first — see PYPI_PUBLISHING.md.
+# Merging a version bump into main publishes it: when the version in
+# pyproject.toml has no tag yet, this workflow builds the package, publishes it
+# to PyPI (after approval of the `pypi` environment), then creates the tag and
+# the GitHub Release. Any other change to pyproject.toml publishes nothing.
+# Manual runs (workflow_dispatch) publish to TestPyPI for a dry run, or retry
+# the PyPI publication of the current version if it failed.
+# Both targets use PyPI "Trusted Publishing" (OIDC): no API token is stored as a
+# repository secret. Each target's `environment:` must be registered as that
+# project's trusted publisher on (test.)pypi.org, with this file's name — see
+# PYPI_PUBLISHING.md.
 
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
   workflow_dispatch:
     inputs:
       target:
@@ -22,8 +27,42 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      date: ${{ steps.version.outputs.date }}
+      untagged: ${{ steps.version.outputs.untagged }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: version
+        name: Read the version and its changelog entry
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "untagged=false" >> "$GITHUB_OUTPUT"
+            echo "v$version is already tagged: nothing to release."
+            exit 0
+          fi
+          echo "untagged=true" >> "$GITHUB_OUTPUT"
+          date=$(sed -n "s/^## \[${version//./\\.}\] - \([0-9-]*\)$/\1/p" CHANGELOG.md)
+          if [ -z "$date" ]; then
+            echo "::error::CHANGELOG.md has no '## [$version] - YYYY-MM-DD' heading"
+            exit 1
+          fi
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.untagged == 'true' || inputs.target == 'testpypi'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -56,8 +95,10 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
-    if: github.event_name == 'release' && github.event.action == 'published'
-    needs: build
+    if: >-
+      needs.check.outputs.untagged == 'true' &&
+      (github.event_name == 'push' || inputs.target == 'pypi')
+    needs: [check, build]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -70,3 +111,20 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: [check, publish-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the release and create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          DATE: ${{ needs.check.outputs.date }}
+        run: |
+          anchor="${VERSION//./}---$DATE"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md#$anchor)."
