@@ -33,6 +33,13 @@ from .cli_style import (
 from .converter import Converter
 from .exceptions import CartoSymSyntaxError
 from .parser import CartoSymParser
+from .validation import (
+    MIN_NODE_VERSION,
+    ValidatorUnavailable,
+    maplibre_errors,
+    maplibre_validator_available,
+    sld_errors,
+)
 
 # When no target is given and the output is stdout, convert to the "other"
 # text encoding.
@@ -60,9 +67,20 @@ _EXTENSIONS = {
 # Suffixes removed from an input name to build the output name.
 _KNOWN_SUFFIXES = (".cs.json", ".maplibre.json", ".cscss", ".sld", ".se", ".json")
 
-# Output formats that `--validate` can check: CS-JSON against the bundled
-# schema, CartoSym-CSS by reading it back with the grammar.
-_VALIDATED_FORMATS = ("csjson", "cscss")
+# Schema version that `--validate` checks for each SLD target format.
+_SLD_SCHEMA_VERSIONS = {
+    "sld": "1.1.0",
+    "sld:1.1.0": "1.1.0",
+    "sld:1.0.0": "1.0.0",
+    "sld:geoserver": "1.0.0",
+}
+
+_FORMAT_NAMES = {
+    "cscss": "CartoSym-CSS",
+    "csjson": "CartoSym-JSON",
+    "maplibre": "MapLibre",
+    **{f: f"SLD {v}" for f, v in _SLD_SCHEMA_VERSIONS.items()},
+}
 
 _STDIO = Path("-")
 
@@ -218,8 +236,10 @@ def _add_convert_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--validate",
         action="store_true",
-        help="Check the output (CS-JSON against the schema, CartoSym-CSS by "
-        "reading it back)",
+        help="Check an SLD/SE or MapLibre input before converting it, and the "
+        "output: CartoSym-JSON against its schema, CartoSym-CSS by reading it "
+        "back, SLD/SE against the OGC schemas, MapLibre with the specification's "
+        "validator (needs Node.js)",
     )
     parser.add_argument(
         "--strict",
@@ -262,13 +282,14 @@ def _create_parser() -> argparse.ArgumentParser:
     _add_convert_arguments(convert)
 
     description = (
-        "Check CartoSym-CSS files against the grammar and CartoSym-JSON files "
-        "against the schema."
+        "Check CartoSym-CSS files against the grammar, CartoSym-JSON files "
+        "against their schema, SLD/SE files against the OGC schemas and "
+        "MapLibre styles with the specification's validator (needs Node.js)."
     )
     validate_parsers = [
         commands.add_parser(
             "validate",
-            help="Check .cscss / .cs.json files",
+            help="Check .cscss, .cs.json, .sld or .maplibre.json files",
             description=description,
             parents=common,
         ),
@@ -394,15 +415,44 @@ def _stdin_file(text: str, fmt: str) -> Iterator[Path]:
 
 
 def _output_problem(text: str, to_format: str) -> str | None:
-    """Return an error message if the converted *text* is invalid, else None."""
+    """Return an error message if the converted *text* is invalid, else None.
+
+    Raises:
+        ValidatorUnavailable: if the validator of *to_format* cannot run.
+    """
     if to_format == "csjson":
         return _csjson_text_problem(text)
-    try:
-        CartoSymParser().parse_string(text)
-    except CartoSymSyntaxError as e:
-        first = (e.error_tuples or [(0, 0, str(e))])[0]
-        return f"not valid CartoSym-CSS: line {first[0]}: {first[2]}"
-    return None
+    if to_format == "cscss":
+        try:
+            CartoSymParser().parse_string(text)
+        except CartoSymSyntaxError as e:
+            first = (e.error_tuples or [(0, 0, str(e))])[0]
+            return f"not valid CartoSym-CSS: line {first[0]}: {first[2]}"
+        return None
+    errors = (
+        maplibre_errors(text)
+        if to_format == "maplibre"
+        else sld_errors(
+            text,
+            _SLD_SCHEMA_VERSIONS[to_format],
+            geoserver=to_format == "sld:geoserver",
+        )
+    )
+    if not errors:
+        return None
+    more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+    return f"not valid {_FORMAT_NAMES[to_format]}: {errors[0]}{more}"
+
+
+def _input_problems(source: Path, from_format: str) -> list[str]:
+    """Return the schema errors of an SLD/SE or MapLibre input file."""
+    text = source.read_text(encoding="utf-8")
+    if from_format == "maplibre":
+        return maplibre_errors(text)
+    # A plain "sld" input may be 1.0.0 or 1.1.0: the document says which.
+    version = None if from_format == "sld" else _SLD_SCHEMA_VERSIONS[from_format]
+    geoserver = True if from_format == "sld:geoserver" else None
+    return sld_errors(text, version, geoserver=geoserver)
 
 
 def _write_output(output: Path, text: str) -> None:
@@ -478,8 +528,16 @@ def _convert_one(
             "pass -f/--from and -t/--to, or use recognised extensions"
         )
         return ExitCode.UNSUPPORTED
-    if args.validate and to_format not in _VALIDATED_FORMATS:
-        error(f"--validate checks CS-JSON and CartoSym-CSS output, not {to_format}")
+    if (
+        args.validate
+        and "maplibre" in (from_format, to_format)
+        and not maplibre_validator_available()
+    ):
+        error("--validate for MapLibre needs Node.js, not found or too old")
+        hint(
+            f"install Node.js {'.'.join(map(str, MIN_NODE_VERSION))} or later "
+            "(https://nodejs.org); nothing else is needed"
+        )
         return ExitCode.USAGE
     if output is not None and output.exists() and not args.force:
         error(f"{output} exists (use --force to overwrite)")
@@ -510,6 +568,19 @@ def _convert_file(
         problem = _validate_csjson_instance(source)
         if problem is not None:
             error(f"{input_path}: {problem}")
+            return ExitCode.INPUT_INVALID
+    elif args.validate and from_format in ("maplibre", *_SLD_SCHEMA_VERSIONS):
+        # Check the input before converting it, so that a conversion error is
+        # not mistaken for a defect of the converter.
+        try:
+            problems = _input_problems(source, from_format)
+        except ValidatorUnavailable as e:
+            error(f"--validate: {e}")
+            return ExitCode.USAGE
+        if problems:
+            error(f"{input_path}: {len(problems)} schema error(s) in the input")
+            for message in problems:
+                hint(message)
             return ExitCode.INPUT_INVALID
 
     warnings = _WarningCounter()
@@ -542,7 +613,11 @@ def _convert_file(
     if output is not None:
         _write_output(output, output_str)
     if args.validate:
-        problem = _output_problem(output_str, to_format)
+        try:
+            problem = _output_problem(output_str, to_format)
+        except ValidatorUnavailable as e:
+            error(f"--validate: {e}")
+            return ExitCode.USAGE
         if problem is not None:
             error(f"output {output or '(stdout)'}: {problem}")
             return ExitCode.INPUT_INVALID
@@ -681,6 +756,30 @@ def _validate_one(input_path: Path, as_json: bool) -> int:
             success(f"valid CartoSym-JSON: {input_path}")
         return ExitCode.OK
 
+    if fmt in ("sld", "maplibre"):
+        text = input_path.read_text(encoding="utf-8")
+        try:
+            problems = sld_errors(text) if fmt == "sld" else maplibre_errors(text)
+        except ValidatorUnavailable as e:
+            if as_json:
+                _print_json({"valid": None, "file": path_str, "error": str(e)})
+            else:
+                error(f"{input_path}: {e}")
+            return ExitCode.USAGE
+        name = "SLD/SE" if fmt == "sld" else "MapLibre"
+        if as_json:
+            result: dict = {"valid": not problems, "file": path_str, "format": fmt}
+            if problems:
+                result["errors"] = [{"message": m} for m in problems]
+            _print_json(result)
+        elif problems:
+            error(f"{input_path}: {len(problems)} {name} schema error(s)")
+            for message in problems:
+                hint(message)
+        else:
+            success(f"valid {name}: {input_path}")
+        return ExitCode.INPUT_INVALID if problems else ExitCode.OK
+
     if as_json:
         _print_json(
             {
@@ -691,7 +790,7 @@ def _validate_one(input_path: Path, as_json: bool) -> int:
         )
     else:
         error(f"unrecognised extension for validation: {input_path}")
-        hint("expected a .cscss or .cs.json file")
+        hint("expected a .cscss, .cs.json, .sld or .maplibre.json file")
     return ExitCode.USAGE
 
 

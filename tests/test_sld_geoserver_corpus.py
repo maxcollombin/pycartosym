@@ -9,8 +9,8 @@ still reject ``<VendorOption>``.
 Split of the four vendored GeoServer files that carry a ``<VendorOption>``:
 
 * **in scope** — the vendor option sits on a symbolizer and nothing else
-  in the file is out of scope: ``read`` -> ``write`` -> XSD-validate (with
-  the schema-undefined ``<VendorOption>`` elements stripped) -> ``read``
+  in the file is out of scope: ``read`` -> ``write`` -> XSD-validate
+  (the OGC schema, VendorOptions by GeoServer's rules) -> ``read``
   back to a Pydantic-model fixed point.
 * **out of scope** — still raises ``NotImplementedError``, for a reason
   unrelated to the vendor option itself.
@@ -23,6 +23,7 @@ import pytest
 from pycartosym.codecs.sld._dialect import SLD_1_0_0_GEOSERVER
 from pycartosym.codecs.sld.reader import SldReader
 from pycartosym.codecs.sld.writer import SldWriter
+from pycartosym.validation import sld_errors
 
 from ._xsd import assert_sld10_valid
 from .test_geoserver_sld_corpus import CORPUS
@@ -74,8 +75,9 @@ def test_in_scope_round_trips_with_vendor_options(name):
         expected = "true" if value is True else str(value)
         assert f'<VendorOption name="{opt}">{expected}</VendorOption>' in xml
 
-    # The OGC SLD 1.0.0 XSD does not define <VendorOption>; the rest of the
-    # document must still be schema-valid once they are stripped.
+    # Valid with its VendorOptions (GeoServer's rules), and against the OGC
+    # schema without them.
+    assert sld_errors(xml, "1.0.0", geoserver=True) == []
     assert_sld10_valid(_VENDOR_OPTION_RE.sub("", xml), label=name)
 
     style2 = reader.read(xml)
@@ -109,3 +111,9 @@ def test_non_symbolizer_vendor_option_raises():
     </StyledLayerDescriptor>"""
     with pytest.raises(NotImplementedError, match="ruleEvaluation"):
         SldReader(SLD_1_0_0_GEOSERVER).read(xml)
+
+
+@pytest.mark.parametrize("name", sorted({**IN_SCOPE, **OUT_OF_SCOPE}))
+def test_geoserver_files_are_valid_with_their_vendor_options(name):
+    """GeoServer's own files, VendorOptions included, wherever they are placed."""
+    assert sld_errors((CORPUS / name).read_bytes(), geoserver=True) == []

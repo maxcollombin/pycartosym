@@ -64,7 +64,10 @@ cat style.cscss | cartosym - -t maplibre
 # Several files into a folder (-t names the target format)
 cartosym styles/*.cscss -t csjson -o out/
 
-# Check .cscss files against the grammar and .cs.json files against the schema
+# Check .cscss files against the grammar, .cs.json files against their schema,
+# .sld files against the OGC schemas (SLD 1.0.0, SLD/SE 1.1.0) and
+# .maplibre.json files with the specification's validator; --validate checks an
+# SLD/SE or MapLibre input before converting it, and the output
 cartosym validate <file> [<file> ...]
 
 # Fail (exit status 6) when the conversion drops or cannot convert something;
@@ -79,6 +82,12 @@ cartosym convert --help
 Exit statuses: 0 success, 1 usage, 2 file not found, 3 invalid input (or output with
 `--validate`), 4 unsupported conversion, 5 a construct the target format cannot express,
 6 warnings with `--strict`. With several inputs, the highest status of them.
+
+SLD/SE validation needs the `sld` extra (lxml), as SLD conversion does;
+GeoServer `<VendorOption>`s are accepted where GeoServer reads them. MapLibre
+validation runs the specification's own validator (version 27.0.0, shipped in
+the package) with Node.js 22.13 or later; nothing is downloaded, and Node runs
+it under its permission model, with read access to the style only.
 
 A few concrete conversions, using the files under [`examples/`](https://github.com/maxcollombin/pycartosym/tree/main/examples/)
 (`examples/sld/` for SLD/SE):
