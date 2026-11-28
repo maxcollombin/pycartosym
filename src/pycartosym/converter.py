@@ -500,9 +500,21 @@ class Converter:
         elif isinstance(scaling, (list, tuple)) and len(scaling) == 2:
             x, y = scaling
         else:
-            logger.warning("transform.scaling %r has no CartoSym-CSS form", scaling)
-            return None
-        return f"{self._format_axis_value(x)} {self._format_axis_value(y)}"
+            expr = self._format_numeric_expression(scaling)
+            if expr is None:
+                logger.warning("transform.scaling %r has no CartoSym-CSS form", scaling)
+            return expr
+
+        def simple(v) -> bool:  # a tuple `x y` takes numbers and identifiers only
+            return isinstance(v, (int, float)) or (
+                isinstance(v, dict) and set(v) == {"property"}
+            )
+
+        if simple(x) and simple(y):
+            return f"{self._format_axis_value(x)} {self._format_axis_value(y)}"
+        if isinstance(scaling, dict):
+            return f"{{x: {self._format_value(x)}; y: {self._format_value(y)}}}"
+        return f"({self._format_value(x)}, {self._format_value(y)})"
 
     def _vendor_value_text(self, value) -> str | None:
         """A vendor property's value as CSS: a literal, unit value or expression."""
