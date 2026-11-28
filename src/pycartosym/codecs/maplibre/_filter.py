@@ -317,6 +317,10 @@ def _geometry_dimensions_filter_conjunct(selector: Any) -> list[Any] | None:
 
 def selector_to_filter(selector: Any) -> list[Any]:
     """Convert a CartoSym selector dict to a MapLibre (expression-form) filter."""
+    if isinstance(selector, dict) and set(selector) == {"property"}:
+        # A boolean property used as a selector (`[visible]`) is selected
+        # exactly when it is true.
+        selector = {"op": "=", "args": [selector, True]}
     if not isinstance(selector, dict) or "op" not in selector:
         raise NotImplementedError(
             f"selector {selector!r} → MapLibre filter is not supported"
