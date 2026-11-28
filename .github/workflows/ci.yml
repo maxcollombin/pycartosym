@@ -52,10 +52,9 @@ jobs:
           cache-dependency-glob: uv.lock
           python-version: ${{ matrix.python-version }}
       - run: uv sync --all-extras --locked
-      # The MapLibre tests run gl-style-validate through npx, version pinned in
-      # src/pycartosym/validation.py; caching ~/.npm saves the download.
-      - uses: actions/cache@v4
+      # The MapLibre tests run the validator shipped in the package, which
+      # needs Node.js >= 22.13 (stable permission model).
+      - uses: actions/setup-node@v4
         with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles('tests/_maplibre_spec.py', 'src/pycartosym/validation.py') }}
+          node-version: "24"
       - run: uv run pytest -n auto

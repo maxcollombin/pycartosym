@@ -1,11 +1,17 @@
 """Schema validation of SLD/SE and MapLibre styles.
 
 SLD/SE documents are checked against the OGC XML Schemas shipped with the
-package (SLD 1.0.0, and SLD 1.1.0 with SE 1.1.0), by libxml2 through
-``lxml`` (the ``sld`` extra). MapLibre styles are checked by the official
-validator of the style specification, ``gl-style-validate``, a Node program:
-it is used when installed (on ``PATH``, or in the ``npx`` cache); nothing is
-downloaded.
+package (SLD 1.0.0, and SLD 1.1.0 with SE 1.1.0), by libxml2 through ``lxml``
+(the ``sld`` extra). GeoServer's ``<VendorOption>`` extension is checked
+apart (see :func:`sld_errors`).
+
+MapLibre styles are checked by the validator of the MapLibre style
+specification, shipped with the package as one self-contained JavaScript
+module (``_vendor/maplibre_style_spec``) and run with the ``node`` found on
+``PATH``. Nothing is downloaded. Node runs it under its permission model: the
+module may read itself and the style, and nothing else; it cannot write,
+start a process or a worker. A Node release without a stable permission model
+(before 22.13) is refused.
 """
 
 from __future__ import annotations
@@ -13,6 +19,8 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "MAPLIBRE_VALIDATOR_PACKAGE",
+    "MAPLIBRE_VALIDATOR_VERSION",
+    "MIN_NODE_VERSION",
     "ValidatorUnavailable",
     "maplibre_errors",
     "maplibre_validator_available",
@@ -29,14 +38,34 @@ __all__ = [
 
 _SLD_SCHEMAS = Path(__file__).parent / "schemas" / "sld"
 
-#: npm package of the MapLibre validator, pinned so that a new release of the
-#: specification cannot change the result unnoticed.
-MAPLIBRE_VALIDATOR_PACKAGE = "@maplibre/maplibre-gl-style-spec@26.6.0"
-_MAPLIBRE_BIN = "gl-style-validate"
+#: Version of ``@maplibre/maplibre-gl-style-spec`` whose validator is shipped.
+MAPLIBRE_VALIDATOR_VERSION = "26.6.0"
+_MAPLIBRE_VALIDATOR = (
+    Path(__file__).parent / "_vendor" / "maplibre_style_spec" / "gl-style-validate.mjs"
+)
 
-# GeoServer's <VendorOption> is not in the OGC schemas: it is removed before
-# validation, so a GeoServer style is checked for everything else.
+#: Oldest Node release accepted: the first 22.x with a stable permission model.
+MIN_NODE_VERSION = (22, 13, 0)
+
+# GeoServer's <VendorOption> is outside the OGC schemas. GeoServer reads it,
+# at any position among the children, in these elements (GeoTools' parser).
 _VENDOR_OPTION = "VendorOption"
+_VENDOR_OPTION_PARENTS = frozenset(
+    {
+        "FeatureTypeStyle",
+        "Rule",
+        "LineSymbolizer",
+        "PolygonSymbolizer",
+        "PointSymbolizer",
+        "TextSymbolizer",
+        "RasterSymbolizer",
+        "Normalize",
+        "Histogram",
+    }
+)
+
+# Variables that would let the environment change what node runs or loads.
+_NODE_ENV_DROPPED = ("NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE")
 
 
 class ValidatorUnavailable(RuntimeError):
@@ -62,7 +91,12 @@ def _sld_schema(version: str) -> Any:
     return etree.XMLSchema(etree.parse(str(entry)))
 
 
-def sld_errors(xml: str | bytes | Any, version: str | None = None) -> list[str]:
+def sld_errors(
+    xml: str | bytes | Any,
+    version: str | None = None,
+    *,
+    geoserver: bool | None = None,
+) -> list[str]:
     """Return the schema errors of an SLD/SE document (empty if it is valid).
 
     Args:
@@ -70,10 +104,16 @@ def sld_errors(xml: str | bytes | Any, version: str | None = None) -> list[str]:
             modified).
         version: ``"1.0.0"`` or ``"1.1.0"``; by default the ``version``
             attribute of the root element, else 1.1.0.
+        geoserver: Accept GeoServer's ``<VendorOption name="...">value``
+            elements, which the OGC schemas refuse: each must be a child of
+            ``FeatureTypeStyle``, ``Rule``, a symbolizer or a contrast method
+            (at any position, as GeoServer reads them), have a ``name`` and
+            only text; the rest of the document is checked against the OGC
+            schema. ``False``: the OGC schema alone. ``None`` (default):
+            ``True`` when the document has any ``<VendorOption>``.
 
     Returns:
-        One message per error, with its line. GeoServer ``<VendorOption>``
-        elements are not checked (they are not part of the OGC schema).
+        One message per error, with its line.
 
     Raises:
         ValidatorUnavailable: if ``lxml`` is not installed.
@@ -88,30 +128,82 @@ def sld_errors(xml: str | bytes | Any, version: str | None = None) -> list[str]:
     else:
         root = copy.deepcopy(xml)
     schema = _sld_schema(version or root.get("version") or "1.1.0")
-    for element in list(root.iter(f"{{*}}{_VENDOR_OPTION}", _VENDOR_OPTION)):
-        parent = element.getparent()
-        if parent is not None:
-            parent.remove(element)
-    if schema.validate(root):
-        return []
-    return [f"line {e.line}: {e.message}" for e in schema.error_log]
+    errors: list[str] = []
+    options = list(root.iter(f"{{*}}{_VENDOR_OPTION}", _VENDOR_OPTION))
+    if geoserver or (geoserver is None and options):
+        errors = [e for e in map(_vendor_option_error, options) if e is not None]
+        for element in options:
+            element.getparent().remove(element)
+    if not schema.validate(root):
+        errors += [f"line {e.line}: {e.message}" for e in schema.error_log]
+    return sorted(errors, key=_line_number)
 
 
-def _maplibre_command() -> list[str] | None:
-    """Return the command that runs the installed MapLibre validator, if any."""
-    installed = shutil.which(_MAPLIBRE_BIN)
-    if installed is not None:
-        return [installed]
-    npx = shutil.which("npx")
-    if npx is not None:
-        # --no: use the package only if it is already installed or cached.
-        return [npx, "--no", "-p", MAPLIBRE_VALIDATOR_PACKAGE, _MAPLIBRE_BIN]
+def _vendor_option_error(element: Any) -> str | None:
+    """Return why a GeoServer ``<VendorOption>`` is misused, or None."""
+    where = f"line {element.sourceline}: VendorOption"
+    parent = element.getparent()
+    parent_name = parent.tag.rsplit("}", 1)[-1] if parent is not None else None
+    if parent_name not in _VENDOR_OPTION_PARENTS:
+        return f"{where} is not allowed in {parent_name}"
+    if not element.get("name"):
+        return f"{where} has no name attribute"
+    if len(element):
+        return f"{where} has child elements; its value is text"
     return None
 
 
+def _line_number(message: str) -> int:
+    match = re.match(r"line (\d+)", message)
+    return int(match.group(1)) if match else 0
+
+
+def _node_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in _NODE_ENV_DROPPED}
+
+
+def _node_version(node: str) -> tuple[int, ...] | None:
+    try:
+        out = subprocess.run(
+            [node, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=_node_env(),
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)\s*", out)
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
+def _node() -> str:
+    """Return the path of a usable ``node``, or raise ValidatorUnavailable."""
+    node = shutil.which("node")
+    minimum = ".".join(map(str, MIN_NODE_VERSION))
+    if node is None:
+        raise ValidatorUnavailable(
+            f"validating MapLibre needs Node.js {minimum} or later (node not found)"
+        )
+    version = _node_version(node)
+    if version is None or version < MIN_NODE_VERSION:
+        found = ".".join(map(str, version)) if version else "unknown"
+        raise ValidatorUnavailable(
+            f"validating MapLibre needs Node.js {minimum} or later "
+            f"(found {found} at {node}); older releases have no stable "
+            "permission model and may lack security fixes"
+        )
+    return node
+
+
 def maplibre_validator_available() -> bool:
-    """Whether ``gl-style-validate`` (or ``npx``) is on ``PATH``."""
-    return _maplibre_command() is not None
+    """Whether a Node.js release that can run the MapLibre validator is on PATH."""
+    try:
+        _node()
+    except ValidatorUnavailable:
+        return False
+    return True
 
 
 def maplibre_errors(style: dict[str, Any] | str) -> list[str]:
@@ -121,44 +213,47 @@ def maplibre_errors(style: dict[str, Any] | str) -> list[str]:
         style: The style, as a dict or as JSON text.
 
     Returns:
-        The messages of ``gl-style-validate`` of severity ``error``.
+        The messages of the specification's validator of severity ``error``.
 
     Raises:
-        ValidatorUnavailable: if neither ``gl-style-validate`` nor the
-            package in the ``npx`` cache can be run.
+        ValidatorUnavailable: if no suitable Node.js is installed, or the
+            validator fails to run.
     """
-    command = _maplibre_command()
-    hint = (
-        f"install it with: npm install -g {MAPLIBRE_VALIDATOR_PACKAGE} "
-        f"(or run once: npx -p {MAPLIBRE_VALIDATOR_PACKAGE} {_MAPLIBRE_BIN} --help)"
-    )
-    if command is None:
-        raise ValidatorUnavailable(f"{_MAPLIBRE_BIN} not found; {hint}")
+    node = _node()
     text = style if isinstance(style, str) else json.dumps(style)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "style.json"
         path.write_text(text, encoding="utf-8")
+        command = [
+            node,
+            "--permission",
+            f"--allow-fs-read={_MAPLIBRE_VALIDATOR}",
+            f"--allow-fs-read={path}",
+            str(_MAPLIBRE_VALIDATOR),
+            "--json",
+            str(path),
+        ]
         try:
             proc = subprocess.run(
-                [*command, "--json", str(path)],
+                command,
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=60,
                 check=False,
+                cwd=folder,
+                env=_node_env(),
             )
         except (OSError, subprocess.TimeoutExpired) as e:
-            raise ValidatorUnavailable(f"{_MAPLIBRE_BIN} failed to run: {e}") from e
+            raise ValidatorUnavailable(f"the MapLibre validator failed: {e}") from e
     out = proc.stdout.strip()
     try:
         reported = json.loads(out) if out else []
     except json.JSONDecodeError:
         reported = None
-    if not isinstance(reported, list):
+    if not isinstance(reported, list) or (proc.returncode != 0 and not reported):
         detail = (proc.stderr or proc.stdout).strip().splitlines()
         raise ValidatorUnavailable(
-            f"{_MAPLIBRE_BIN} could not be run"
-            + (f" ({detail[-1]})" if detail else "")
-            + f"; {hint}"
+            "the MapLibre validator failed" + (f": {detail[-1]}" if detail else "")
         )
     return [
         str(e.get("message", e))

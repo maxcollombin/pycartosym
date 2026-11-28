@@ -34,7 +34,7 @@ from .converter import Converter
 from .exceptions import CartoSymSyntaxError
 from .parser import CartoSymParser
 from .validation import (
-    MAPLIBRE_VALIDATOR_PACKAGE,
+    MIN_NODE_VERSION,
     ValidatorUnavailable,
     maplibre_errors,
     maplibre_validator_available,
@@ -236,9 +236,10 @@ def _add_convert_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--validate",
         action="store_true",
-        help="Check the output: CartoSym-JSON against its schema, CartoSym-CSS by "
-        "reading it back, SLD/SE against the OGC schemas, MapLibre with "
-        "gl-style-validate (Node, if installed)",
+        help="Check an SLD/SE or MapLibre input before converting it, and the "
+        "output: CartoSym-JSON against its schema, CartoSym-CSS by reading it "
+        "back, SLD/SE against the OGC schemas, MapLibre with the specification's "
+        "validator (needs Node.js)",
     )
     parser.add_argument(
         "--strict",
@@ -283,7 +284,7 @@ def _create_parser() -> argparse.ArgumentParser:
     description = (
         "Check CartoSym-CSS files against the grammar, CartoSym-JSON files "
         "against their schema, SLD/SE files against the OGC schemas and "
-        "MapLibre styles with gl-style-validate (Node, if installed)."
+        "MapLibre styles with the specification's validator (needs Node.js)."
     )
     validate_parsers = [
         commands.add_parser(
@@ -431,12 +432,27 @@ def _output_problem(text: str, to_format: str) -> str | None:
     errors = (
         maplibre_errors(text)
         if to_format == "maplibre"
-        else sld_errors(text, _SLD_SCHEMA_VERSIONS[to_format])
+        else sld_errors(
+            text,
+            _SLD_SCHEMA_VERSIONS[to_format],
+            geoserver=to_format == "sld:geoserver",
+        )
     )
     if not errors:
         return None
     more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
     return f"not valid {_FORMAT_NAMES[to_format]}: {errors[0]}{more}"
+
+
+def _input_problems(source: Path, from_format: str) -> list[str]:
+    """Return the schema errors of an SLD/SE or MapLibre input file."""
+    text = source.read_text(encoding="utf-8")
+    if from_format == "maplibre":
+        return maplibre_errors(text)
+    # A plain "sld" input may be 1.0.0 or 1.1.0: the document says which.
+    version = None if from_format == "sld" else _SLD_SCHEMA_VERSIONS[from_format]
+    geoserver = True if from_format == "sld:geoserver" else None
+    return sld_errors(text, version, geoserver=geoserver)
 
 
 def _write_output(output: Path, text: str) -> None:
@@ -512,9 +528,16 @@ def _convert_one(
             "pass -f/--from and -t/--to, or use recognised extensions"
         )
         return ExitCode.UNSUPPORTED
-    if args.validate and to_format == "maplibre" and not maplibre_validator_available():
-        error("--validate for MapLibre needs gl-style-validate (Node), not found")
-        hint(f"npm install -g {MAPLIBRE_VALIDATOR_PACKAGE}")
+    if (
+        args.validate
+        and "maplibre" in (from_format, to_format)
+        and not maplibre_validator_available()
+    ):
+        error("--validate for MapLibre needs Node.js, not found or too old")
+        hint(
+            f"install Node.js {'.'.join(map(str, MIN_NODE_VERSION))} or later "
+            "(https://nodejs.org); nothing else is needed"
+        )
         return ExitCode.USAGE
     if output is not None and output.exists() and not args.force:
         error(f"{output} exists (use --force to overwrite)")
@@ -545,6 +568,19 @@ def _convert_file(
         problem = _validate_csjson_instance(source)
         if problem is not None:
             error(f"{input_path}: {problem}")
+            return ExitCode.INPUT_INVALID
+    elif args.validate and from_format in ("maplibre", *_SLD_SCHEMA_VERSIONS):
+        # Check the input before converting it, so that a conversion error is
+        # not mistaken for a defect of the converter.
+        try:
+            problems = _input_problems(source, from_format)
+        except ValidatorUnavailable as e:
+            error(f"--validate: {e}")
+            return ExitCode.USAGE
+        if problems:
+            error(f"{input_path}: {len(problems)} schema error(s) in the input")
+            for message in problems:
+                hint(message)
             return ExitCode.INPUT_INVALID
 
     warnings = _WarningCounter()

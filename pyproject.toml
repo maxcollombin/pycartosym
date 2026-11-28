@@ -71,7 +71,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-pycartosym = ["*.md", "schemas/*.json", "schemas/sld/**/*.xsd", "schemas/sld/*/README.md"]
+pycartosym = ["*.md", "schemas/*.json", "schemas/sld/**/*.xsd", "schemas/sld/*/README.md", "_vendor/maplibre_style_spec/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

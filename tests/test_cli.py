@@ -292,7 +292,7 @@ class TestCliFixes:
             env={**os.environ, "PATH": str(Path(sys.executable).parent)},
         )
         assert r.returncode == 1
-        assert "gl-style-validate" in r.stderr
+        assert "Node.js" in r.stderr
         assert not (tmp_path / "x.maplibre.json").exists()
 
     def test_validate_checks_cartosym_css_output(self, tmp_path: Path):
