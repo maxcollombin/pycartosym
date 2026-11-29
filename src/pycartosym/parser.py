@@ -158,6 +158,27 @@ _STROKE_STYLING_PROPERTIES = {
     "centerLine": "center_line",
 }
 
+# Members of `fill: {...}` / `stroke: {...}` that are read; any other one is
+# reported and ignored. `alter` is handled by the caller.
+_FILL_PROPERTIES = frozenset(
+    {"alter", "color", "opacity", "hatch", "dotpattern", "stipple", "pattern"}
+)
+_STROKE_PROPERTIES = frozenset(
+    {
+        "alter",
+        "color",
+        "width",
+        "opacity",
+        "dashPattern",
+        "dashOffset",
+        "patternGap",
+        "patternInitialGap",
+        "pattern",
+        *_STROKE_TEXT_PROPERTIES,
+        *_STROKE_STYLING_PROPERTIES,
+    }
+)
+
 
 def _dash_pattern(text: str) -> list[Any] | None:
     """Parse a ``dashPattern`` value, a tuple (``5 5``) or an array (``[2, 1]``).
@@ -554,6 +575,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                     if el is not None:
                         _normalize_graphic_element(el)
                         symbolizer.fill.pattern = el
+                elif k not in _FILL_PROPERTIES:
+                    # e.g. a gradient (gradient fills are not supported yet)
+                    logger.warning("fill.%s: not supported, ignored", k)
         elif prop_name_lower == "stroke":
             if not symbolizer.stroke:
                 symbolizer.stroke = ModelStroke()
@@ -586,6 +610,8 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                             _STROKE_STYLING_PROPERTIES[k],
                             _stroke_styling(inner),
                         )
+                elif k not in _STROKE_PROPERTIES:
+                    logger.warning("stroke.%s: not supported, ignored", k)
         elif prop_name_lower == "zorder" or prop_name_lower == "z_order":
             symbolizer.z_order = _z_order_value(
                 str(properties.get("zOrder", properties.get("z_order", 0)))
@@ -757,6 +783,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             elif nested_ei is not None and nested_ei.IDENTIFIER() is not None:
                 # Named nested instance (rare) → recurse
                 result[key] = cls._extract_element_from_instance(nested_ei)
+            elif key == "elements" and (nested := cls._graphics_from_array(expr)):
+                # A multi graphic inside a multi graphic: its own graphics
+                result[key] = nested
             else:
                 result[key] = cls._expression_source_text(expr)
                 ctx_map[key] = expr

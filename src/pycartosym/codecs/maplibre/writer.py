@@ -719,7 +719,14 @@ def _hot_spot_to_icon_anchor(hot_spot: Any, ctx: str) -> str:
 
 
 def _icon_layer_layout_paint(image_el: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-    for attr in ("blackTint", "black_tint", "alphaThreshold", "alpha_threshold"):
+    # MapLibre's icon halo only outlines SDF icons: no mapping for an outline.
+    for attr in (
+        "blackTint",
+        "black_tint",
+        "alphaThreshold",
+        "alpha_threshold",
+        "outline",
+    ):
         if _attr(image_el, attr) is not None:
             raise NotImplementedError(
                 f"Image.{attr} has no MapLibre mapping in this codec"

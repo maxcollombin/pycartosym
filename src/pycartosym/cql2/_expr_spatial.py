@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import Field, field_validator
 
@@ -92,23 +92,57 @@ class GeometryExpression(Expression):
     )  # Default type for geometry instances
 
 
-class GeometryBuffer(GeometryExpression):
-    """Geometry buffer operation: {"op": "s_buffer", "args": [geometry, distance]}."""
+def _case_of(cls: type[Any], value: Any) -> Any:
+    """Give an op the casing *cls* declares (``S_OFFSETCURVE`` -> ``s_offsetCurve``).
 
-    op: Literal["buffer", "s_buffer"] = "s_buffer"
+    CartoSym-CSS function names are case-insensitive; the JSON names are not.
+    """
+    if not isinstance(value, str):
+        return value
+    declared = get_args(cls.model_fields["op"].annotation)
+    return next((str(op) for op in declared if str(op).lower() == value.lower()), value)
+
+
+class GeometryBuffer(GeometryExpression):
+    """Geometry and distance: ``s_buffer`` and ``s_offsetCurve`` (Part 3).
+
+    ``{"op": "s_buffer", "args": [geometry, distance]}``
+    """
+
+    op: Literal["buffer", "s_buffer", "s_offsetCurve"] = "s_buffer"
     args: list[Expression] = Field(min_length=2, max_length=2)  # [geometry, distance]
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def _canonical_case(cls, value: Any) -> Any:
+        return _case_of(cls, value)
 
 
 class GeometryManipulationUnary(GeometryExpression):
     """Unary geometry operations.
 
-    ``{"op": "s_convexHull|s_envelope|centroid|boundary", "args": [geometry]}``
+    ``{"op": "s_convexHull|s_envelope|s_centroid|...", "args": [geometry]}``,
+    with the Part 3 geometry manipulation functions.
     """
 
     op: Literal[
-        "centroid", "envelope", "convexHull", "boundary", "s_convexHull", "s_envelope"
+        "centroid",
+        "envelope",
+        "convexHull",
+        "boundary",
+        "s_convexHull",
+        "s_envelope",
+        "s_centroid",
+        "s_voronoiLines",
+        "s_voronoiPolygons",
+        "s_delaunayTriangles",
     ]
     args: list[Expression] = Field(min_length=1, max_length=1)
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def _canonical_case(cls, value: Any) -> Any:
+        return _case_of(cls, value)
 
 
 class GeometryManipulationBinary(GeometryExpression):
@@ -129,6 +163,11 @@ class GeometryManipulationBinary(GeometryExpression):
         "s_symDifference",
     ]
     args: list[Expression] = Field(min_length=2, max_length=2)
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def _canonical_case(cls, value: Any) -> Any:
+        return _case_of(cls, value)
 
 
 class SpatialInstance(GeometryExpression):

@@ -443,7 +443,7 @@ def _coerce_shape_style_dict(d: dict) -> None:
     """Coerce a ``2-shapes`` ``Circle``'s ``fill`` / ``outline`` sub-dict in-place.
 
     ``color`` → ``[r, g, b]`` / name, ``opacity`` → number or expression,
-    ``thickness`` / ``radius`` → unit scalar (or numeric expression),
+    ``thickness`` / ``radius`` / ``size`` → unit scalar (or numeric expression),
     ``alter`` → bool.
     """
     ctx_map = d.pop("_expr_ctx", {})
@@ -456,7 +456,7 @@ def _coerce_shape_style_dict(d: dict) -> None:
             d[k] = _parse_color_value(v)
         elif k == "opacity":
             d[k] = _opacity_value(v)
-        elif k in ("thickness", "radius"):
+        elif k in ("thickness", "radius", "size"):  # size: an Image outline
             d[k] = _coerce_unit_scalar(v, ctx_map.get(k))
         elif k == "alter":
             d[k] = v.lower() == "true"
@@ -553,7 +553,7 @@ def _scaling_value(text: str) -> Any:
 
 
 def _coerce_transform(el: dict) -> None:
-    """``transform: {orientation: ...}``: drop ``_expr_ctx``, read an angle."""
+    """``transform: {...}``: drop ``_expr_ctx``, read its three members."""
     inner = el.get("transform")
     if not isinstance(inner, dict):
         return
@@ -563,6 +563,14 @@ def _coerce_transform(el: dict) -> None:
             inner[key] = _coerce_angle(value, ctx_map.get(key))
         elif key == "scaling" and isinstance(value, str):
             inner[key] = _scaling_value(value)
+        elif key == "translation" and isinstance(value, str):
+            # A point like the graphic's `position` (`2 3`, `2 px 3 px`).
+            xy = _parse_xy(value)
+            if xy is None:
+                logger.warning("transform translation: cannot read %r, ignored", value)
+                del inner[key]
+            else:
+                inner[key] = xy
 
 
 def _normalize_graphic_element(el: dict) -> None:
@@ -578,6 +586,23 @@ def _normalize_graphic_element(el: dict) -> None:
         return
 
     ctx_map = el.pop("_expr_ctx", {})
+
+    # A multi graphic's own graphics (Part 2: a MultiGraphic may contain
+    # MultiGraphics) and a GraphicInstance's element: normalised like the
+    # marker's elements.
+    nested = el.get("elements")
+    children: list[Any] = list(nested) if isinstance(nested, list) else []
+    if isinstance(el.get("element"), dict):  # a GraphicInstance's graphic
+        children.append(el["element"])
+    if children:
+        for child in children:
+            if isinstance(child, dict):
+                _read_position_text(child)
+                if isinstance(child.get("position"), (str, dict)):
+                    from .models.symbolizers import UnitPoint as ModelUnitPoint
+
+                    child["position"] = ModelUnitPoint.model_validate(child["position"])
+                _normalize_graphic_element(child)
 
     _coerce_transform(el)
 
