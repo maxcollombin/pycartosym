@@ -495,6 +495,27 @@ class TestIntervalBoundsThatAreExpressions:
         assert writeback(d) == "INTERVAL(plannedStart, '..')"
 
 
+@pytest.mark.parametrize(
+    "call, op",
+    [
+        ("S_OFFSETCURVE(geom, 2)", "s_offsetCurve"),
+        ("s_centroid(geom)", "s_centroid"),
+        ("S_VORONOILINES(geom)", "s_voronoiLines"),
+        ("S_VORONOIPOLYGONS(geom)", "s_voronoiPolygons"),
+        ("s_delaunaytriangles(geom)", "s_delaunayTriangles"),
+        ("S_BUFFER(geom, 1)", "s_buffer"),
+    ],
+)
+def test_geometry_manipulation_functions_keep_their_casing(call, op):
+    """Part 3 functions read back with their own casing (#288)."""
+    from pycartosym import Converter
+
+    c = Converter()
+    first = c.cscss_to_csjson(f"L {{ opacity: {call}; }}")
+    assert first["stylingRules"][0]["symbolizer"]["opacity"]["op"] == op
+    assert c.cscss_to_csjson(c.csjson_to_cscss(first)) == first
+
+
 def test_temporal_ops_round_trip_with_cql2_casing():
     """CartoSym-CSS -> CS-JSON -> CartoSym-CSS -> CS-JSON keeps t_metBy (#287)."""
     from pycartosym import Converter

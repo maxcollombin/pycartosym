@@ -579,7 +579,7 @@ class Cql2TextTreeWalker:
                 op=_v.LOWER_UPPER_CANON.get(lname, lname), args=args
             )
         if lname in _v.GEOM_BUFFER:
-            return GeometryBuffer(op="s_buffer", args=args)
+            return GeometryBuffer(op=lname, args=args)
         if lname in _v.GEOM_MANIPULATION_UNARY:
             return GeometryManipulationUnary(
                 op=_v.GEOM_UNARY_CANON.get(lname, lname), args=args
