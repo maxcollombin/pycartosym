@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-29
+
+### Fixed
+
+- CartoSym-CSS reader: a graphic's `transform.translation` (`2 3`, `2 px 3 px`) is read as a point and written back; it was kept as text, and the CartoSym-CSS writer dropped it. The SLD/SE writer writes it as `se:Displacement`, added to the `position` when both are plain numbers ([#282](https://github.com/maxcollombin/pycartosym/issues/282)).
+- CartoSym-CSS: a multi graphic inside a multi graphic (`Graphic { elements: [ ... ] }`) and the `element` of a `GraphicInstance` are read and written back; the nested graphics were read as one string and written as an empty `Graphic { }` ([#283](https://github.com/maxcollombin/pycartosym/issues/283)).
+- CartoSym-CSS reader: an unsupported member of `fill` or `stroke`, such as a `gradient`, is reported with a warning; it was dropped without one ([#284](https://github.com/maxcollombin/pycartosym/issues/284)).
+- CartoSym-CSS reader: the `size` of an Image `outline` is a number; it was kept as text. The SLD/SE and MapLibre writers refuse an Image outline, which they have no form for, instead of dropping it ([#285](https://github.com/maxcollombin/pycartosym/issues/285)).
+- CQL2-JSON: `T_METBY`, `T_OVERLAPPEDBY`, `T_STARTEDBY` and `T_FINISHEDBY` are written `t_metBy`, `t_overlappedBy`, `t_startedBy` and `t_finishedBy`, as in CQL2; they were written in lower case. The lower-case names are still read ([#287](https://github.com/maxcollombin/pycartosym/issues/287)).
+- CartoSym-CSS reader: the geometry manipulation functions of the geometry part (`s_offsetCurve`, `s_centroid`, `s_voronoiLines`, `s_voronoiPolygons`, `s_delaunayTriangles`) are read with their own casing, whatever the case written; `S_OFFSETCURVE` stayed upper case, so a style did not read back as written ([#288](https://github.com/maxcollombin/pycartosym/issues/288)).
+- Validation: GeoServer's other SLD 1.0.0 extensions (`Displacement` and `AnchorPoint` in a `Graphic`, `Priority` and a shield `Graphic` in a `TextSymbolizer`, `PerpendicularOffset` on a line, `Transformation`, `Background`, an expression in `Geometry`, and more) are accepted, in any order, when checking GeoServer SLD; GeoServer's own `poi.sld` was reported as invalid ([#297](https://github.com/maxcollombin/pycartosym/issues/297)).
+- SLD/SE: a `RasterSymbolizer` without channels, colour map or relief (GeoServer's default raster style, `<Opacity>` only) reads as a rule selecting `dataLayer.type = coverage`, and such a rule is written back as a `RasterSymbolizer`; the raster was lost, and the style could not be written back ([#298](https://github.com/maxcollombin/pycartosym/issues/298)).
+
 ## [0.8.0] - 2026-11-28
 
 ### Added
@@ -320,7 +333,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - First release on PyPI: CartoSym-CSS ↔ CS-JSON conversion, SLD/SE and MapLibre codecs, CQL2 and the `cartosym` CLI.
 
-[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...v0.7.0
 [0.6.7]: https://github.com/maxcollombin/pycartosym/compare/v0.6.6...v0.6.7
