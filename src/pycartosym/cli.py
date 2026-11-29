@@ -451,7 +451,9 @@ def _input_problems(source: Path, from_format: str) -> list[str]:
         return maplibre_errors(text)
     # A plain "sld" input may be 1.0.0 or 1.1.0: the document says which.
     version = None if from_format == "sld" else _SLD_SCHEMA_VERSIONS[from_format]
-    geoserver = True if from_format == "sld:geoserver" else None
+    # sld:geoserver accepts GeoServer's extensions, sld:1.0.0 / sld:1.1.0 do
+    # not; a plain "sld" accepts them when the document has any.
+    geoserver = {"sld:geoserver": True, "sld": None}.get(from_format, False)
     return sld_errors(text, version, geoserver=geoserver)
 
 

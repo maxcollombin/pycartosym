@@ -212,3 +212,67 @@ def test_cli_validate_an_sld_file(tmp_path: Path):
     assert r.returncode == 3
     assert "valid SLD/SE" in r.stdout
     assert "Bogus" in r.stderr
+
+
+class TestGeoserverExtensions:
+    """GeoServer's SLD 1.0.0 extensions other than VendorOption (#297)."""
+
+    POI = ROOT / "tests/fixtures/geoserver-sld/poi.sld"
+
+    def test_displacement_in_a_graphic_any_position(self):
+        # GeoServer's own poi.sld puts Displacement before Mark.
+        xml = self.POI.read_bytes()
+        assert sld_errors(xml) == []
+        assert sld_errors(xml, geoserver=True) == []
+        strict = sld_errors(xml, geoserver=False)
+        assert strict and "Displacement" in strict[0]
+
+    def test_the_content_of_an_extension_is_checked(self):
+        xml = self.POI.read_bytes().replace(
+            b"<DisplacementX>5</DisplacementX>",
+            b"<DisplacementX>5</DisplacementX><Bogus/>",
+        )
+        errors = sld_errors(xml)
+        assert len(errors) == 1 and "Bogus" in errors[0]
+
+    def test_an_extension_in_the_wrong_parent_is_reported(self):
+        xml = _sld("sld:1.0.0").replace(
+            "</PointSymbolizer>",
+            "<PerpendicularOffset>2</PerpendicularOffset></PointSymbolizer>",
+            1,
+        )
+        errors = sld_errors(xml, geoserver=True)
+        assert errors and "PerpendicularOffset" in errors[0]
+
+    @pytest.mark.parametrize(
+        "parent_end, extension",
+        [
+            ("</TextSymbolizer>", "<Priority>10</Priority>"),
+            ("</LineSymbolizer>", "<PerpendicularOffset>3</PerpendicularOffset>"),
+        ],
+    )
+    def test_symbolizer_extensions(self, parent_end, extension):
+        for path in sorted((ROOT / "tests/fixtures/geoserver-sld").glob("*.sld")):
+            text = path.read_text(encoding="utf-8")
+            if parent_end in text:
+                xml = text.replace(parent_end, extension + parent_end, 1)
+                assert sld_errors(xml) == [], path.name
+                return
+        pytest.skip(f"no fixture with {parent_end}")
+
+    def test_geometry_given_by_an_expression(self):
+        xml = _sld("sld:1.0.0").replace(
+            "<PointSymbolizer>",
+            '<PointSymbolizer><Geometry><ogc:Function name="centroid">'
+            "<ogc:PropertyName>the_geom</ogc:PropertyName></ogc:Function>"
+            "</Geometry>",
+            1,
+        )
+        if 'xmlns:ogc="' not in xml:
+            pytest.skip("no ogc namespace in this document")
+        assert sld_errors(xml) == []
+        assert sld_errors(xml, geoserver=False)
+
+    def test_every_geoserver_sample_is_valid(self):
+        for path in sorted((ROOT / "tests/fixtures/geoserver-sld").glob("*.sld")):
+            assert sld_errors(path.read_bytes()) == [], path.name
