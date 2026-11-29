@@ -20,7 +20,7 @@ def test_predicate_sets_hold_canonical_names():
     assert {"a_contains", "a_overlaps"} <= v.ARRAY_PREDICATES
     assert v.TEXT_OP_PREDICATES == frozenset({"contains", "startswith", "endswith"})
     assert {"casei", "accenti", "concatenate"} <= v.CHARACTER_FUNCTIONS
-    assert v.GEOM_BUFFER == frozenset({"s_buffer"})
+    assert v.GEOM_BUFFER == frozenset({"s_buffer", "s_offsetcurve"})
     assert v.SPATIAL_RELATE == "s_relate"
 
 

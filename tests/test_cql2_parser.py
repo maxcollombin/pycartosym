@@ -272,7 +272,14 @@ class TestTemporalPredicateParsing:
     def test_temporal_predicate(self, func):
         result = parse(f"{func}(dateA, dateB)")
         assert isinstance(result, TemporalPredicate)
-        assert result.op == func.lower()
+        # CQL2-JSON spelling: t_metBy, t_overlappedBy, t_startedBy, t_finishedBy
+        canonical = {
+            "T_METBY": "t_metBy",
+            "T_OVERLAPPEDBY": "t_overlappedBy",
+            "T_STARTEDBY": "t_startedBy",
+            "T_FINISHEDBY": "t_finishedBy",
+        }
+        assert result.op == canonical.get(func, func.lower())
 
     def test_writeback_temporal(self):
         d = {
@@ -486,3 +493,37 @@ class TestIntervalBoundsThatAreExpressions:
     def test_writeback(self):
         d = {"interval": [{"property": "plannedStart"}, ".."]}
         assert writeback(d) == "INTERVAL(plannedStart, '..')"
+
+
+@pytest.mark.parametrize(
+    "call, op",
+    [
+        ("S_OFFSETCURVE(geom, 2)", "s_offsetCurve"),
+        ("s_centroid(geom)", "s_centroid"),
+        ("S_VORONOILINES(geom)", "s_voronoiLines"),
+        ("S_VORONOIPOLYGONS(geom)", "s_voronoiPolygons"),
+        ("s_delaunaytriangles(geom)", "s_delaunayTriangles"),
+        ("S_BUFFER(geom, 1)", "s_buffer"),
+    ],
+)
+def test_geometry_manipulation_functions_keep_their_casing(call, op):
+    """Part 3 functions read back with their own casing (#288)."""
+    from pycartosym import Converter
+
+    c = Converter()
+    first = c.cscss_to_csjson(f"L {{ opacity: {call}; }}")
+    assert first["stylingRules"][0]["symbolizer"]["opacity"]["op"] == op
+    assert c.cscss_to_csjson(c.csjson_to_cscss(first)) == first
+
+
+def test_temporal_ops_round_trip_with_cql2_casing():
+    """CartoSym-CSS -> CS-JSON -> CartoSym-CSS -> CS-JSON keeps t_metBy (#287)."""
+    from pycartosym import Converter
+
+    c = Converter()
+    for op in ("t_metBy", "t_overlappedBy", "t_startedBy", "t_finishedBy"):
+        cs = f"[{op.upper()}(a, b)] {{ opacity: 1; }}"
+        first = c.cscss_to_csjson(cs)
+        assert first["stylingRules"][0]["selector"]["op"] == op
+        again = c.cscss_to_csjson(c.csjson_to_cscss(first))
+        assert again == first

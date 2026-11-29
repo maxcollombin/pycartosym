@@ -898,7 +898,7 @@ class Converter:
                 prop_lines.append(f"alignment: {' '.join(str(v) for v in vals)}")
             # empty dict — emit nothing (no information to preserve)
 
-        # transform (Part 2 Transform2D): orientation and scaling have a CSS form
+        # transform (Part 2 Transform2D): orientation, scaling, translation
         transform = _get(el, "transform")
         if transform is not None:
             transform_parts = []
@@ -929,6 +929,14 @@ class Converter:
             scaling = self._scaling_text(_get(transform, "scaling"))
             if scaling is not None:
                 transform_parts.append(f"scaling: {scaling}")
+            translation = _get(transform, "translation")
+            if hasattr(translation, "x") and hasattr(translation, "y"):
+                translation = {"x": translation.x, "y": translation.y}
+            if isinstance(translation, dict) and {"x", "y"} <= translation.keys():
+                transform_parts.append(
+                    f"translation: {self._format_axis_value(translation['x'])} "
+                    f"{self._format_axis_value(translation['y'])}"
+                )
             if transform_parts:
                 prop_lines.append(f"transform: {{{'; '.join(transform_parts)}}}")
 
@@ -1022,6 +1030,21 @@ class Converter:
         alpha_threshold = _get(el, "alphaThreshold") or _get(el, "alpha_threshold")
         if alpha_threshold is not None:
             prop_lines.append(f"alphaThreshold: {alpha_threshold}")
+
+        # A multi graphic's own graphics, and a GraphicInstance's element
+        # (Part 2: multi graphics nest).
+        nested = _get(el, "elements")
+        if isinstance(nested, list) and nested:
+            children = ",\n".join(
+                f"{inner_pad}   "
+                + self._graphic_element_to_css_block(c, indent=indent + 6)
+                for c in nested
+            )
+            prop_lines.append(f"elements: [\n{children}\n{inner_pad}]")
+        instance = _get(el, "element")
+        if instance is not None and _get(instance, "type") is not None:
+            block = self._graphic_element_to_css_block(instance, indent=indent + 3)
+            prop_lines.append(f"element: {block}")
 
         # opacity — the element's own AbstractGraphic.opacity, independent
         # of any font block. Only suppressed if *font itself* already
