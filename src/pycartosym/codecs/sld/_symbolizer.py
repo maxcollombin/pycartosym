@@ -1378,7 +1378,7 @@ def _build_graphic_content(
         if size is not None:
             _write_numeric_element(d, graphic, "Size", size)
 
-        _build_graphic_displacement(d, graphic, _g(element, "position"), "Dot")
+        _build_graphic_displacement(d, graphic, _graphic_offset(element), "Dot")
     elif el_type in ("Circle", "Rectangle", "ClosedPath"):
         mark_size: float | None = None
         if el_type == "Circle":
@@ -1454,7 +1454,7 @@ def _build_graphic_content(
             d.el("Size", parent=graphic, text=format_number(mark_size))
 
         _write_rotation(d, graphic, _g(element, "transform"))
-        _build_graphic_displacement(d, graphic, _g(element, "position"), el_type)
+        _build_graphic_displacement(d, graphic, _graphic_offset(element), el_type)
     elif el_type == "Image":
         _raise_if_image_out_of_scope(element)
 
@@ -1512,7 +1512,9 @@ def _build_graphic_content(
             d.el("AnchorPointX", parent=anchor_el, text=format_number(fx))
             d.el("AnchorPointY", parent=anchor_el, text=format_number(fy))
 
-        _build_graphic_displacement(d, graphic, _g(element, "position"), "ImageGraphic")
+        _build_graphic_displacement(
+            d, graphic, _graphic_offset(element), "ImageGraphic"
+        )
     else:
         raise NotImplementedError(
             f"Graphic element type {el_type!r} has no SLD/SE mapping in "
@@ -1555,6 +1557,30 @@ def _build_shape_outline_element(
     if combined is not None:
         d.param(el, "stroke-opacity", combined)
     return el
+
+
+def _graphic_offset(element: Any) -> Any:
+    """The graphic's offset: ``position``, or ``transform.translation``.
+
+    The Part 2 transforms clause makes a Transform2D ``translation``
+    equivalent to the graphic's ``position``, so either becomes
+    ``se:Displacement``. Both together add up when they are plain numbers;
+    otherwise (units, expressions) there is no single displacement to write.
+    """
+    position = _g(element, "position")
+    transform = _g(element, "transform")
+    translation = _g(transform, "translation") if transform is not None else None
+    if translation is None:
+        return position
+    if position is None:
+        return translation
+    axes = [_g(p, axis) for p in (position, translation) for axis in ("x", "y")]
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in axes):
+        return {"x": axes[0] + axes[2], "y": axes[1] + axes[3]}
+    raise NotImplementedError(
+        "a graphic with both position and transform.translation in units or "
+        "expressions has no single se:Displacement in this codec"
+    )
 
 
 def _write_rotation(d: SldDialect, graphic: etree._Element, transform: Any) -> None:
@@ -1708,7 +1734,7 @@ def _hot_spot_to_anchor_fraction(hot_spot: Any):
 
 
 def _raise_if_image_out_of_scope(image_graphic: Any) -> None:
-    for attr in ("tint", "blackTint", "alphaThreshold"):
+    for attr in ("tint", "blackTint", "alphaThreshold", "outline"):
         if _g(image_graphic, attr) is not None:
             raise NotImplementedError(
                 f"ImageGraphic.{attr} has no SLD/SE mapping in this codec "
