@@ -104,13 +104,18 @@ def sld_errors(
             modified).
         version: ``"1.0.0"`` or ``"1.1.0"``; by default the ``version``
             attribute of the root element, else 1.1.0.
-        geoserver: Accept GeoServer's ``<VendorOption name="...">value``
-            elements, which the OGC schemas refuse: each must be a child of
-            ``FeatureTypeStyle``, ``Rule``, a symbolizer or a contrast method
-            (at any position, as GeoServer reads them), have a ``name`` and
-            only text; the rest of the document is checked against the OGC
-            schema. ``False``: the OGC schema alone. ``None`` (default):
-            ``True`` when the document has any ``<VendorOption>``.
+        geoserver: Accept what GeoServer reads beyond the OGC schemas, at
+            any position among the children as GeoServer does:
+            ``<VendorOption name="...">value`` in ``FeatureTypeStyle``,
+            ``Rule``, a symbolizer or a contrast method (a ``name``, only
+            text); and for SLD 1.0.0, ``AnchorPoint``/``Displacement`` in a
+            ``Graphic``, ``Graphic``/``Priority`` in a ``TextSymbolizer``,
+            ``PerpendicularOffset`` in a ``LineSymbolizer``,
+            ``Transformation``, ``Background``, ``InlineFeature``, an
+            expression in ``Geometry``, ``Logarithmic``/``Exponential``
+            contrast and ``Localized`` titles. Each is checked on its own,
+            the rest against the OGC schema. ``False``: the OGC schema
+            alone. ``None`` (default): ``True`` when the document has any.
 
     Returns:
         One message per error, with its line.
@@ -127,16 +132,109 @@ def sld_errors(
             return [f"not well-formed XML: {e}"]
     else:
         root = copy.deepcopy(xml)
-    schema = _sld_schema(version or root.get("version") or "1.1.0")
+    version = version or root.get("version") or "1.1.0"
+    schema = _sld_schema(version)
     errors: list[str] = []
-    options = list(root.iter(f"{{*}}{_VENDOR_OPTION}", _VENDOR_OPTION))
-    if geoserver or (geoserver is None and options):
-        errors = [e for e in map(_vendor_option_error, options) if e is not None]
-        for element in options:
-            element.getparent().remove(element)
+    if geoserver is not False:
+        # GeoServer's extensions; with geoserver=None, only if there are any.
+        options = list(root.iter(f"{{*}}{_VENDOR_OPTION}", _VENDOR_OPTION))
+        work = root if geoserver else copy.deepcopy(root)
+        found = bool(options)
+        extension_errors: list[str] = []
+        if version == "1.0.0":
+            extension_errors, has_extensions = _geoserver_extension_errors(work, schema)
+            found = found or has_extensions
+        if geoserver or found:
+            if work is not root:
+                root = work
+                options = list(root.iter(f"{{*}}{_VENDOR_OPTION}", _VENDOR_OPTION))
+            errors = [e for e in map(_vendor_option_error, options) if e is not None]
+            errors += extension_errors
+            for element in options:
+                element.getparent().remove(element)
     if not schema.validate(root):
         errors += [f"line {e.line}: {e.message}" for e in schema.error_log]
     return sorted(errors, key=_line_number)
+
+
+# GeoServer's other SLD 1.0.0 extensions (GeoTools' SLD 1.0 schema and
+# parser): parent -> child -> how the child is checked. GeoServer reads them in
+# any order among the children (its own poi.sld puts Displacement before Mark,
+# which GeoTools' schema refuses), so they are checked on their own, then
+# removed, and the rest of the document goes to the OGC schema.
+_GEOSERVER_EXTENSIONS: dict[str, dict[str, str]] = {
+    "Graphic": {"AnchorPoint": "element", "Displacement": "element"},
+    "TextSymbolizer": {"Graphic": "element", "Priority": "parameter"},
+    "LineSymbolizer": {"PerpendicularOffset": "element"},
+    "FeatureTypeStyle": {"Transformation": "function"},
+    "UserStyle": {"Background": "children"},
+    "UserLayer": {"InlineFeature": "any"},
+    "ContrastEnhancement": {"Logarithmic": "empty", "Exponential": "empty"},
+    "Title": {"Localized": "text"},
+    "Abstract": {"Localized": "text"},
+}
+
+
+def _local(element: Any) -> str:
+    return str(element.tag).rsplit("}", 1)[-1]
+
+
+def _geoserver_extension_errors(root: Any, schema: Any) -> tuple[list[str], bool]:
+    """Check and remove GeoServer's SLD 1.0.0 extensions from *root*.
+
+    Returns the errors found, and whether any extension was there.
+    """
+    etree = _etree()
+    errors: list[str] = []
+    found = False
+
+    def check(element: Any, as_tag: str | None = None) -> None:
+        copy_ = copy.deepcopy(element)
+        if as_tag is not None:
+            copy_.tag = as_tag
+        if not schema.validate(etree.ElementTree(copy_)):
+            errors.extend(f"line {e.line}: {e.message}" for e in schema.error_log)
+
+    for parent in list(root.iter()):
+        if not isinstance(parent.tag, str):
+            continue
+        extensions = _GEOSERVER_EXTENSIONS.get(_local(parent), {})
+        for child in list(parent):
+            if not isinstance(child.tag, str) or _local(child) not in extensions:
+                continue
+            kind = extensions[_local(child)]
+            found = True
+            where = f"line {child.sourceline}: {_local(child)}"
+            if kind == "element":
+                check(child)
+            elif kind == "parameter":
+                # A ParameterValueType, as PerpendicularOffset in the OGC schema.
+                check(child, as_tag="{http://www.opengis.net/sld}PerpendicularOffset")
+            elif kind == "function":
+                functions = [c for c in child if isinstance(c.tag, str)]
+                if len(functions) != 1 or _local(functions[0]) != "Function":
+                    errors.append(f"{where} must hold one ogc:Function")
+                else:
+                    check(functions[0])
+            elif kind == "children":
+                for grandchild in child:
+                    if isinstance(grandchild.tag, str):
+                        check(grandchild)
+            elif kind in ("empty", "text") and len(child):
+                errors.append(f"{where} has child elements")
+            parent.remove(child)
+        if _local(parent) == "Geometry":
+            # GeoServer: any expression, not only ogc:PropertyName.
+            for child in list(parent):
+                if isinstance(child.tag, str) and _local(child) != "PropertyName":
+                    found = True
+                    check(child)
+                    placeholder = etree.Element(
+                        "{http://www.opengis.net/ogc}PropertyName"
+                    )
+                    placeholder.text = "geometry"
+                    parent.replace(child, placeholder)
+    return errors, found
 
 
 def _vendor_option_error(element: Any) -> str | None:
