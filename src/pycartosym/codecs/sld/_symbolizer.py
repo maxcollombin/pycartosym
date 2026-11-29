@@ -447,8 +447,17 @@ def _with_uom(
     return element
 
 
-def symbolizer_to_elements(d: SldDialect, sym: Any) -> list[etree._Element]:
-    """Convert one CartoSym ``Symbolizer`` into 0..N sibling SLD/SE elements."""
+def symbolizer_to_elements(
+    d: SldDialect, sym: Any, *, coverage: bool = False
+) -> list[etree._Element]:
+    """Convert one CartoSym ``Symbolizer`` into 0..N sibling SLD/SE elements.
+
+    *coverage*: the rule styles a coverage (``dataLayer.type = coverage``). A
+    coverage is drawn with the default values of the properties no rule sets
+    (Part 1, /req/core/symbolizer and the Symbolizer default values: channels
+    ``fields[0..2]`` or ``fields[0]``), so a ``se:RasterSymbolizer`` is written
+    even without raster fields, e.g. ``<Opacity>`` alone.
+    """
     elements: list[etree._Element] = []
     fill = _g(sym, "fill")
     stroke = _g(sym, "stroke")
@@ -471,7 +480,7 @@ def symbolizer_to_elements(d: SldDialect, sym: Any) -> list[etree._Element]:
     elif stroke is not None:
         elements.append(_with_uom(d, _build_line_symbolizer, stroke, s_op))
 
-    if has_raster_fields(sym):
+    if has_raster_fields(sym) or coverage:
         elements.append(_with_uom(d, _build_raster_symbolizer, sym, s_op))
 
     if marker is not None:
@@ -2475,6 +2484,11 @@ def _parse_shaded_relief(d: SldDialect, sr_el: etree._Element) -> dict:
     return result
 
 
+# Private key of a parsed symbolizer: the rule styles a coverage. The reader
+# pops it and adds ``dataLayer.type = coverage`` to the rule's selector.
+_COVERAGE = "_coverage"
+
+
 def _parse_raster_symbolizer(d: SldDialect, el: etree._Element) -> dict:
     for tag in _UNSUPPORTED_RASTER_CHILDREN:
         if d.find(el, tag) is not None:
@@ -2482,6 +2496,9 @@ def _parse_raster_symbolizer(d: SldDialect, el: etree._Element) -> dict:
                 f"se:RasterSymbolizer/se:{tag} has no CartoSym mapping in "
                 "this codec's scope"
             )
+    # A RasterSymbolizer with no channel, map or relief draws the coverage
+    # with the default rendering: only the selector can say it is a coverage
+    # (``dataLayer.type = coverage``), which _COVERAGE asks the reader to add.
     result: dict = {}
     opacity_text = element_text(d.find(el, "Opacity"))
     if opacity_text and opacity_text.strip():
@@ -2495,6 +2512,8 @@ def _parse_raster_symbolizer(d: SldDialect, el: etree._Element) -> dict:
     sr_el = d.find(el, "ShadedRelief")
     if sr_el is not None:
         result["hillShading"] = _parse_shaded_relief(d, sr_el)
+    if set(result) <= {"opacity"}:
+        result[_COVERAGE] = True
     return result
 
 

@@ -59,6 +59,16 @@ def _reassemble_and(conjuncts: list[Any]) -> Any | None:
     return {"op": "and", "args": conjuncts}
 
 
+def is_coverage_selector(selector: Any) -> bool:
+    """Whether *selector* holds a ``dataLayer.type = coverage`` conjunct."""
+    if not isinstance(selector, dict):
+        return False
+    return any(
+        _is_sysid_eq(c, "dataLayer.type") and c["args"][1] == "coverage"
+        for c in _flatten_and_conjuncts(selector)
+    )
+
+
 def extract_feature_type_name(
     selector: dict | None,
 ) -> tuple[str | None, dict | None]:

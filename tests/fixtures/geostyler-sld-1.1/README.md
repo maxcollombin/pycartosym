@@ -26,11 +26,11 @@ They are SE 1.1.0 (`se:` namespace, `se:SvgParameter`).
 `tests/test_sld_se_geostyler.py` reads the split straight from the
 directory layout:
 
-- **`in-scope/`** (28 files) — fully within this codec's vector +
+- **`in-scope/`** (33 files) — fully within this codec's vector +
   Part-1/Part-2-raster+shapes scope. Each must `read` → `write` → validate
   against the vendored OGC XSD → `read` again to a Pydantic-model fixed
   point.
-- **`out-of-scope/`** (24 files) — using constructs this codec
+- **`out-of-scope/`** (19 files) — using constructs this codec
   deliberately does not map. Each must raise `NotImplementedError` (a
   *clean* rejection — never another exception type).
 
@@ -64,7 +64,9 @@ mapped too. `se:Fill/se:GraphicFill` and `se:Stroke/se:GraphicStroke`
 Strokes" — a real, pure-SE 1.1.0 mapping per Annex B, no vendor
 extension needed) are now in-scope too —
 `polygon_graphicFill(_externalGraphic)` moved from `out-of-scope/` to
-`in-scope/` accordingly. The non-`circle`-mark rows (~8 files) are still
+`in-scope/` accordingly. `raster_simpleRaster` (a `se:RasterSymbolizer` with
+only `se:Opacity`, the default rendering) moved too: it reads as a rule
+selecting `dataLayer.type = coverage`, written back as a `se:RasterSymbolizer`. The non-`circle`-mark rows (~8 files) are still
 "could reasonably be added"; the rest are deliberate Part-2 / vendor
 scope calls.
 

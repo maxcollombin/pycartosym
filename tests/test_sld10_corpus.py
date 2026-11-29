@@ -33,13 +33,12 @@ OUT_OF_SCOPE = {
     "poi.sld": "Graphic/Displacement on a point Mark (not in the SLD 1.0.0 schema)",
     "pophatch.sld": "Fill/GraphicFill (hatch) + WellKnownName 'shape://slash'",
     "poly_landmarks.sld": "VendorOption 'group' / 'autoWrap' (GeoServer)",
-    "raster.sld": "RasterSymbolizer with only Opacity (no channels / colour map)",
     "tiger_roads.sld": "VendorOption 'group' + LabelPlacement/LinePlacement",
 }
 IN_SCOPE = sorted(set(FILES) - set(OUT_OF_SCOPE))
 
-_EXPECTED_IN_SCOPE = 16
-_EXPECTED_OUT_OF_SCOPE = 8
+_EXPECTED_IN_SCOPE = 17
+_EXPECTED_OUT_OF_SCOPE = 7
 
 
 def test_corpus_split_is_exhaustive():

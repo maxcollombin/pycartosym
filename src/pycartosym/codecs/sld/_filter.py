@@ -26,6 +26,7 @@ from .._selector import (  # noqa: F401  (also imported from here by the SLD cod
     extract_feature_pass,
     extract_feature_type_name,
     extract_visualization_pass,
+    is_coverage_selector,
 )
 from ._xml_helpers import GML, ogc_el
 
@@ -86,10 +87,10 @@ def _is_datalayer_id_eq(expr: Any) -> bool:
 def merge_feature_type_name(name: str | None, selector: dict | None) -> dict | None:
     """Reader-side inverse of :func:`extract_feature_type_name`.
 
-    Only ``dataLayer.id`` is reconstructed — ``dataLayer.type``/
-    ``dataLayer.featuresGeometryDimensions`` have no SLD/SE representation
-    to reconstruct from, so a selector written with those conjuncts will
-    not round-trip them back.
+    Only ``dataLayer.id`` is reconstructed here; ``dataLayer.type =
+    coverage`` comes back through :func:`merge_datalayer_type` for a
+    ``se:RasterSymbolizer`` without raster fields, and
+    ``dataLayer.featuresGeometryDimensions`` has no SLD/SE form.
     """
     if name is None:
         return selector
@@ -97,6 +98,18 @@ def merge_feature_type_name(name: str | None, selector: dict | None) -> dict | N
     if selector is None:
         return id_eq
     return {"op": "and", "args": [id_eq, selector]}
+
+
+def merge_datalayer_type(kind: str, selector: dict | None) -> dict | None:
+    """Add a ``dataLayer.type = <kind>`` conjunct to *selector*.
+
+    The reader adds ``coverage`` for a ``se:RasterSymbolizer`` with no raster
+    field (the default rendering), which the writer turns back into one.
+    """
+    type_eq = {"op": "=", "args": [{"sysId": "dataLayer.type"}, kind]}
+    if selector is None:
+        return type_eq
+    return {"op": "and", "args": [type_eq, selector]}
 
 
 def merge_visualization_pass(
