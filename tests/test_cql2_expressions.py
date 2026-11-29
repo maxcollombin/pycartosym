@@ -102,15 +102,15 @@ class TestTemporalPredicate:
             "t_before",
             "t_after",
             "t_meets",
-            "t_metby",
+            "t_metBy",
             "t_overlaps",
-            "t_overlappedby",
+            "t_overlappedBy",
             "t_starts",
-            "t_startedby",
+            "t_startedBy",
             "t_during",
             "t_contains",
             "t_finishes",
-            "t_finishedby",
+            "t_finishedBy",
             "t_equals",
             "t_intersects",
             "t_disjoint",
@@ -118,6 +118,8 @@ class TestTemporalPredicate:
         for op in ops:
             tp = TemporalPredicate(op=op, args=[])
             assert tp.normalised_op() == op
+            # An all-lower-case op (pycartosym before 0.9) is still read.
+            assert TemporalPredicate(op=op.lower(), args=[]).op == op
 
 
 # ── ArrayPredicate ────────────────────────────────────────────────────────
