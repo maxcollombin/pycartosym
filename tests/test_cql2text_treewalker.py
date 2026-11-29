@@ -256,9 +256,9 @@ def test_spatial_relate_wrong_arity_rejected():
     [
         ("T_BEFORE", "t_before"),
         ("T_STARTS", "t_starts"),
-        ("T_STARTEDBY", "t_startedby"),
+        ("T_STARTEDBY", "t_startedBy"),
         ("T_FINISHES", "t_finishes"),
-        ("T_FINISHEDBY", "t_finishedby"),
+        ("T_FINISHEDBY", "t_finishedBy"),
     ],
 )
 def test_temporal_predicate(keyword, op):

@@ -1101,6 +1101,7 @@ class ExpressionParser:
         if func_lower in _TEMPORAL_PREDICATES:
             args = ExpressionParser._split_args(args_str)
             parsed_args = [ExpressionParser._parse_single_expression(a) for a in args]
+            # The model gives the op its CQL2 casing (t_metBy).
             return TemporalPredicate(op=func_lower, args=parsed_args)
 
         # ── Array predicates: A_CONTAINS(a, b) ──
