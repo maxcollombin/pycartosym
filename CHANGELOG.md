@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
-- CLI: `cartosym validate` and `--validate` check SLD/SE against the OGC schemas (SLD 1.0.0, SLD/SE 1.1.0, shipped with the package, validated by lxml; GeoServer `<VendorOption>`s by GeoServer's rules) and MapLibre styles with the specification's validator, shipped with the package and run by Node.js 22.13 or later under its permission model. `--validate` also checks an SLD/SE or MapLibre input before converting it; for these formats it checked nothing, without saying so. `pycartosym.validation` exposes `sld_errors()` and `maplibre_errors()` (#293).
+- CLI: `cartosym validate` and `--validate` check SLD/SE against the OGC schemas (SLD 1.0.0, SLD/SE 1.1.0, shipped with the package, validated by lxml; GeoServer `<VendorOption>`s by GeoServer's rules) and MapLibre styles with the specification's validator, shipped with the package and run by Node.js 22.13 or later under its permission model. `--validate` also checks an SLD/SE or MapLibre input before converting it; for these formats it checked nothing, without saying so. `pycartosym.validation` exposes `sld_errors()` and `maplibre_errors()` ([#293](https://github.com/maxcollombin/pycartosym/issues/293)).
 - CLI: `-` reads the input from stdin; a `.json` or `.xml` input (and stdin) is recognised from its content (CartoSym-JSON, MapLibre, SLD/SE, else CartoSym-CSS).
 - CLI: `-f`/`--from` and `-t`/`--to`, short forms of `--from-format` and `--to-format`.
 - CLI: `cartosym convert` names the conversion command, which stays the default (`cartosym IN -o OUT` still works); `cartosym --help` lists the commands.
@@ -41,25 +41,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
-- Metadata: the specification has a `title` and a `description`, no `abstract` (opengeospatial/cartographic-symbology#137). SLD/SE reads a style's `Abstract` as the `description` and writes the `description` as the `Abstract`; a style with both an `abstract` and a `description` is refused, as SLD/SE has one `Abstract`. The `abstract` field is still read and written back as given, so a file that has one still converts. The examples use `.description`.
-- CartoSym-CSS metadata: `.author`, `.keyword` and `.geoDataClass` take one value per line, as in opengeospatial/cartographic-symbology#259. The reader refused these lines (a style written with authors did not read back), and the writer now emits one line per value instead of a comma-separated `.keywords` / `.geoDataClasses`. The plural lines are still read.
+- Metadata: the specification has a `title` and a `description`, no `abstract` ([opengeospatial/cartographic-symbology#137](https://github.com/opengeospatial/cartographic-symbology/issues/137)). SLD/SE reads a style's `Abstract` as the `description` and writes the `description` as the `Abstract`; a style with both an `abstract` and a `description` is refused, as SLD/SE has one `Abstract`. The `abstract` field is still read and written back as given, so a file that has one still converts. The examples use `.description`.
+- CartoSym-CSS metadata: `.author`, `.keyword` and `.geoDataClass` take one value per line, as in [opengeospatial/cartographic-symbology#259](https://github.com/opengeospatial/cartographic-symbology/issues/259). The reader refused these lines (a style written with authors did not read back), and the writer now emits one line per value instead of a comma-separated `.keywords` / `.geoDataClasses`. The plural lines are still read.
 - CS-JSON writer: a stroke's center line is written as `center`, the name in the specification text, the UML and the revised schema (it was written `centerLine`, the name of the earlier schema). `centerLine` is still read.
 
 ### Fixed
 
-- CQL2-JSON: an empty `in` list (`x in ()`, allowed by CartoSym though not by CQL2) is written `[]`; it was written `{}` (#241).
-- CartoSym-CSS reader: a conditional (`c ? a : b`) given as an argument of a function call with several arguments, such as `concatenate(class = 'european' ? 'E' : 'F', number)`, is read as a conditional; its condition took in the rest as a string (#242).
-- CQL2-JSON: a bare word in an operation on a System Identifier, such as `viz.sd / scale` or `viz.sd > scale`, is a property reference; it was written as the text `"scale"`, which changed the meaning without a warning. Only a bare word compared with `dataLayer.id`, `dataLayer.type` or a `month` System Identifier is a value (`dataLayer.type = vector`) (#253).
-- CartoSym-CSS reader: an expression for the `opacity` of a graphic (`Dot { opacity: confidence * 0.5 }`), of a font or of a font outline is converted to CQL2-JSON; it was written as the text of the expression, which the schema rejects for a font. The CartoSym-CSS writer writes a font or outline expression back as CartoSym-CSS instead of a Python dict (#252).
-- CartoSym-CSS reader: a resource member of an Image given by an expression, such as `uri: concatenate('symbols/', kind, '.svg')` or `uri: kind`, is converted to CQL2-JSON; it was written as the text of the expression, which named a file `concatenate(...)` and still passed `--validate`. The CartoSym-CSS writer writes it back as an expression, and the SLD/SE writer refuses it with a clear message, as `xlink:href` is a fixed URI (#255).
-- CartoSym-CSS reader: an unquoted bound of `INTERVAL(...)`, such as `INTERVAL(plannedStart, plannedEnd)`, is a property reference (or a System Identifier, or an expression); it was written as the text of its name, which could not be told from an instant string and which the schema rejects. The CartoSym-CSS writer writes such a bound back without quotes (#256).
-- CartoSym-CSS reader: assigning a member of a marker element, such as `marker.elements[1].tint: purple` or `marker.elements[1].image.uri: 'a.svg'`, alters only that member of the element (`{"index": 1, "value": {"type": "Image", "alter": true, "tint": "purple"}}`), the `type` taken from the enclosing rule's marker; the rule lost its whole symbolizer without a warning. A `marker.elements[N]` value that is not a graphic is now reported (#257).
-- CartoSym-CSS reader: an unknown symbolizer property (`foo: 1`, `extrusion: { ... }`) is ignored on its own with a warning naming it, as the core clause asks for what a Consumer does not understand. A plain value was dropped without a warning, and an object value made the whole symbolizer of the rule be dropped (#254).
-- CartoSym-CSS reader: a property whose name starts like a System Identifier (`visible`, `visitors`, `dataLayerName`) is a property; it was read as a System Identifier, since only the start of the name was compared. A boolean property used as a selector (`[visible]`, also in a nested rule) is kept; it was dropped, so the rule applied to every feature. The SLD/SE and MapLibre writers write it as an equality with `true` (#225, #267).
-- CartoSym-CSS reader: `label.elements: [ ... ]` and `marker.elements: [ ... ]` set only the elements (`"alter": true`), and the writer writes such an alteration back in that form; the rule lost its whole symbolizer without a warning, and the properties of the graphics in the array were reported as unknown symbolizer properties. Another unknown member such as `marker.opacity` is now reported (#226).
-- CartoSym-CSS reader: an indexed update of a marker element that CS-JSON cannot hold is reported: a second one in the same rule (CS-JSON has one `{"index", "value"}` object per marker), or one in a rule that also sets the whole marker. Both were dropped without a warning (#264).
-- CartoSym-CSS reader: an expression for the `opacity` of the `fill` or `outline` of a shape graphic (`Circle { fill: { opacity: confidence } }`) is converted to CQL2-JSON; it was written as the text of the expression (#265).
-- CartoSym-CSS reader: a graphic's `transform.scaling` given as an array (`(a, b)`) or an object (`{ x: speed / 10; y: 2 }`), whose factors may be expressions, is converted to CS-JSON (`[...]` / `{"x": ..., "y": ...}`, the two forms of a point); it was written as text. The CartoSym-CSS writer writes such a scaling back (#266).
+- CQL2-JSON: an empty `in` list (`x in ()`, allowed by CartoSym though not by CQL2) is written `[]`; it was written `{}` ([#241](https://github.com/maxcollombin/pycartosym/issues/241)).
+- CartoSym-CSS reader: a conditional (`c ? a : b`) given as an argument of a function call with several arguments, such as `concatenate(class = 'european' ? 'E' : 'F', number)`, is read as a conditional; its condition took in the rest as a string ([#242](https://github.com/maxcollombin/pycartosym/issues/242)).
+- CQL2-JSON: a bare word in an operation on a System Identifier, such as `viz.sd / scale` or `viz.sd > scale`, is a property reference; it was written as the text `"scale"`, which changed the meaning without a warning. Only a bare word compared with `dataLayer.id`, `dataLayer.type` or a `month` System Identifier is a value (`dataLayer.type = vector`) ([#253](https://github.com/maxcollombin/pycartosym/issues/253)).
+- CartoSym-CSS reader: an expression for the `opacity` of a graphic (`Dot { opacity: confidence * 0.5 }`), of a font or of a font outline is converted to CQL2-JSON; it was written as the text of the expression, which the schema rejects for a font. The CartoSym-CSS writer writes a font or outline expression back as CartoSym-CSS instead of a Python dict ([#252](https://github.com/maxcollombin/pycartosym/issues/252)).
+- CartoSym-CSS reader: a resource member of an Image given by an expression, such as `uri: concatenate('symbols/', kind, '.svg')` or `uri: kind`, is converted to CQL2-JSON; it was written as the text of the expression, which named a file `concatenate(...)` and still passed `--validate`. The CartoSym-CSS writer writes it back as an expression, and the SLD/SE writer refuses it with a clear message, as `xlink:href` is a fixed URI ([#255](https://github.com/maxcollombin/pycartosym/issues/255)).
+- CartoSym-CSS reader: an unquoted bound of `INTERVAL(...)`, such as `INTERVAL(plannedStart, plannedEnd)`, is a property reference (or a System Identifier, or an expression); it was written as the text of its name, which could not be told from an instant string and which the schema rejects. The CartoSym-CSS writer writes such a bound back without quotes ([#256](https://github.com/maxcollombin/pycartosym/issues/256)).
+- CartoSym-CSS reader: assigning a member of a marker element, such as `marker.elements[1].tint: purple` or `marker.elements[1].image.uri: 'a.svg'`, alters only that member of the element (`{"index": 1, "value": {"type": "Image", "alter": true, "tint": "purple"}}`), the `type` taken from the enclosing rule's marker; the rule lost its whole symbolizer without a warning. A `marker.elements[N]` value that is not a graphic is now reported ([#257](https://github.com/maxcollombin/pycartosym/issues/257)).
+- CartoSym-CSS reader: an unknown symbolizer property (`foo: 1`, `extrusion: { ... }`) is ignored on its own with a warning naming it, as the core clause asks for what a Consumer does not understand. A plain value was dropped without a warning, and an object value made the whole symbolizer of the rule be dropped ([#254](https://github.com/maxcollombin/pycartosym/issues/254)).
+- CartoSym-CSS reader: a property whose name starts like a System Identifier (`visible`, `visitors`, `dataLayerName`) is a property; it was read as a System Identifier, since only the start of the name was compared. A boolean property used as a selector (`[visible]`, also in a nested rule) is kept; it was dropped, so the rule applied to every feature. The SLD/SE and MapLibre writers write it as an equality with `true` ([#225](https://github.com/maxcollombin/pycartosym/issues/225), [#267](https://github.com/maxcollombin/pycartosym/issues/267)).
+- CartoSym-CSS reader: `label.elements: [ ... ]` and `marker.elements: [ ... ]` set only the elements (`"alter": true`), and the writer writes such an alteration back in that form; the rule lost its whole symbolizer without a warning, and the properties of the graphics in the array were reported as unknown symbolizer properties. Another unknown member such as `marker.opacity` is now reported ([#226](https://github.com/maxcollombin/pycartosym/issues/226)).
+- CartoSym-CSS reader: an indexed update of a marker element that CS-JSON cannot hold is reported: a second one in the same rule (CS-JSON has one `{"index", "value"}` object per marker), or one in a rule that also sets the whole marker. Both were dropped without a warning ([#264](https://github.com/maxcollombin/pycartosym/issues/264)).
+- CartoSym-CSS reader: an expression for the `opacity` of the `fill` or `outline` of a shape graphic (`Circle { fill: { opacity: confidence } }`) is converted to CQL2-JSON; it was written as the text of the expression ([#265](https://github.com/maxcollombin/pycartosym/issues/265)).
+- CartoSym-CSS reader: a graphic's `transform.scaling` given as an array (`(a, b)`) or an object (`{ x: speed / 10; y: 2 }`), whose factors may be expressions, is converted to CS-JSON (`[...]` / `{"x": ..., "y": ...}`, the two forms of a point); it was written as text. The CartoSym-CSS writer writes such a scaling back ([#266](https://github.com/maxcollombin/pycartosym/issues/266)).
 
 ## [0.6.7] - 2026-11-24
 
@@ -70,12 +70,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
-- SLD/SE writer: a rule that does not test `viz.pass` applies in pass 0 only, as settled in opengeospatial/cartographic-symbology#198, so it goes into the first `se:FeatureTypeStyle`; a style that mixed rules with and without `viz.pass` was refused.
+- SLD/SE writer: a rule that does not test `viz.pass` applies in pass 0 only, as settled in [opengeospatial/cartographic-symbology#198](https://github.com/opengeospatial/cartographic-symbology/issues/198), so it goes into the first `se:FeatureTypeStyle`; a style that mixed rules with and without `viz.pass` was refused.
 
 ### Fixed
 
 - Bundled schema: replaced by the revised CartoSym-JSON schema of the specification (`capabilities`, `viz.pass`, `feature.pass`, `fill`/`stroke` `null`, expressions of any type as arguments, `horizontal`/`vertical`), keeping the Part 2 additions pycartosym reads and writes (`Circle`, `Arc`, `SectorArc`, `ChordArc`, shape `outline`, stroke `cap`/`join`/`patternGap`).
-- `examples/passes/`: `marker: null;` on each top-level rule, so that the default Dot is not drawn on every feature (opengeospatial/cartographic-symbology#212). The MapLibre files of 01 and 02 (written with ids the writer no longer produces) are removed and 08 is regenerated; a test now checks each example against what the writers produce.
+- `examples/passes/`: `marker: null;` on each top-level rule, so that the default Dot is not drawn on every feature ([opengeospatial/cartographic-symbology#212](https://github.com/opengeospatial/cartographic-symbology/issues/212)). The MapLibre files of 01 and 02 (written with ids the writer no longer produces) are removed and 08 is regenerated; a test now checks each example against what the writers produce.
 - CartoSym-CSS and CS-JSON: a call without argument as the value of a property (`opacity: random()`) is read and written back; it was refused with a validation error. SLD/SE and MapLibre have no equivalent and still refuse it, with a clear error.
 - CQL2-Text writer: a property named `null`, `true`, `false` or another keyword, or whose name is not a plain identifier, is written double-quoted; written bare, `"null"` read back as the `null` literal.
 - CartoSym-CSS writer: `%` is written as an infix operator with the precedence of `*` and `/`; a right operand of the same precedence keeps its brackets (`a - (b - c)` was written `a - b - c`), and so does a nested `and` / `or` written as a later operand.
@@ -84,7 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - SLD/SE and MapLibre: a rule with refinements no longer draws the features its refinements select (they were drawn twice, the parent's stroke under the refinement's). The parent's selector now excludes its refinements' property selectors; refinements that test a system identifier (`viz.pass`, `feature.pass`, scale) still stack. Two refinements that select the same feature are both still drawn.
 - CS-JSON: a `marker` given as an expression (`{"property": "m"}`, a variable reference) is read and kept, as the revised schema allows. It has no CartoSym-CSS or SLD/SE or MapLibre form and is refused with a clear error by the writers.
 - CS-JSON: shapes that are valid in the revised schema and were rejected are read: a boolean `selector` (`true` selects everything, `false` nothing; written as `[true]` in CartoSym-CSS, no filter in SLD/SE and MapLibre), `stroke.center` (the name in the specification text, read as `centerLine`), the unit key `inch` (read as `in`), an RGB colour whose components are expressions or that only overrides some of them (`{"alter": true, "r": 100}`), and a variable reference into an included file (`"base.cs.json#/$variables/w"`, written as `@w`). The bundled schema accepts `inch` and the file-qualified reference. A colour with expression or partial components has no CartoSym-CSS or SLD/SE form and is refused with a clear error.
-- CartoSym-CSS: a nested rule without a selector keeps none, instead of receiving a copy of its parent's selector, so it merges into its parent (the last of several siblings wins) in SLD/SE and MapLibre; it was written as a separate rule that was drawn too (#190).
+- CartoSym-CSS: a nested rule without a selector keeps none, instead of receiving a copy of its parent's selector, so it merges into its parent (the last of several siblings wins) in SLD/SE and MapLibre; it was written as a separate rule that was drawn too ([#190](https://github.com/maxcollombin/pycartosym/issues/190)).
 - SLD/SE: the vertical offset of a graphic or label `position` is written as the opposite `se:DisplacementY` and read back the same way: a positive `y` points down in CartoSym and up in `se:DisplacementY`. Offsets were written with the wrong vertical direction.
 - The colour name `fuchsia` (the spelling of the revised schema) is accepted next to the misspelled `fuschia`, in CS-JSON, CartoSym-CSS and SLD/SE; each is kept as given.
 - CQL2-JSON writer: a `capabilities.*` System Identifier (such as `capabilities.opacity`) is written as `sysId`, like `viz.*` and `dataLayer.*`; it was written as a property.
@@ -95,43 +95,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
-- `feature.pass` is a system identifier: CartoSym-CSS `[feature.pass = 0]` is read as `{"sysId": "feature.pass"}` instead of a property, and the SLD/SE writer turns rules that differ only by their `feature.pass` into the symbolizers of one `se:Rule`, in pass order; the SLD/SE reader reads a symbolizer kind repeated in one `se:Rule` (casing, parallel strokes, which the second used to override) as one rule per `feature.pass` (#203).
+- `feature.pass` is a system identifier: CartoSym-CSS `[feature.pass = 0]` is read as `{"sysId": "feature.pass"}` instead of a property, and the SLD/SE writer turns rules that differ only by their `feature.pass` into the symbolizers of one `se:Rule`, in pass order; the SLD/SE reader reads a symbolizer kind repeated in one `se:Rule` (casing, parallel strokes, which the second used to override) as one rule per `feature.pass` ([#203](https://github.com/maxcollombin/pycartosym/issues/203)).
 
 ### Fixed
 
-- Bundled schema: a stroke accepts `dashOffset` (a unit value), as the converters already read and write it (#182).
-- SLD/SE and MapLibre writers: a nested rule without a selector refines its parent (its symbolizer is merged into the parent's, as if its curly brackets were removed) instead of becoming an `se:ElseFilter` rule that lost the parent's selector, or an error in MapLibre; the SLD reader reads an `se:ElseFilter` rule as the negation of the earlier rules' selectors (#190).
-- CartoSym-CSS: a string literal that reads like a number, a boolean or `null` (`'1000'`, `'true'`, `'null'`) is written with its quotes, so it reads back as a string (#192).
-- CartoSym-CSS: `not` over `and` / `or` is written with its brackets (`not (a = 1 or b = 2)`) instead of changing its meaning (#193).
-- CartoSym-CSS: a graphic's `transform.scaling` is written (`transform: {orientation: 45; scaling: 2 3}`) and read back as `[x, y]` instead of being dropped (#195).
-- CartoSym-CSS: symbolizer vendor properties (`vendor.<vendorName>.<propertyName>`) are written and read back instead of being dropped; a value without a CartoSym-CSS form is reported (#196).
-- CartoSym-CSS: a property path with a numeric part (`purpose.0`, `purpose.0.general`) in a conditional is read as one property instead of a tuple or a garbled comparison (#194).
-- CS-JSON: an angle given as the schema's `{"deg": …}` / `{"rad": …}` object (e.g. `transform.orientation` of a fill or stroke pattern) is accepted and kept as given instead of failing validation; CartoSym-CSS writes one holding an expression instead of failing (#191).
-- A one-line source string longer than a file name may be (a CS-JSON or CartoSym-CSS style passed to `read`) is read as content instead of raising `OSError: File name too long` on Python 3.10-3.13 (#199).
-- MapLibre: `isNull` is written as `["==", ["get", k], null]` and its negation as `["!=", ["get", k], null]`, which also hold for a property set to null, instead of `!has` / `has`; both are read back as `isNull` (#197).
-- MapLibre: a symbolizer with only vendor properties raises the unknown-vendor-extension error instead of being dropped without a warning (#198).
+- Bundled schema: a stroke accepts `dashOffset` (a unit value), as the converters already read and write it ([#182](https://github.com/maxcollombin/pycartosym/issues/182)).
+- SLD/SE and MapLibre writers: a nested rule without a selector refines its parent (its symbolizer is merged into the parent's, as if its curly brackets were removed) instead of becoming an `se:ElseFilter` rule that lost the parent's selector, or an error in MapLibre; the SLD reader reads an `se:ElseFilter` rule as the negation of the earlier rules' selectors ([#190](https://github.com/maxcollombin/pycartosym/issues/190)).
+- CartoSym-CSS: a string literal that reads like a number, a boolean or `null` (`'1000'`, `'true'`, `'null'`) is written with its quotes, so it reads back as a string ([#192](https://github.com/maxcollombin/pycartosym/issues/192)).
+- CartoSym-CSS: `not` over `and` / `or` is written with its brackets (`not (a = 1 or b = 2)`) instead of changing its meaning ([#193](https://github.com/maxcollombin/pycartosym/issues/193)).
+- CartoSym-CSS: a graphic's `transform.scaling` is written (`transform: {orientation: 45; scaling: 2 3}`) and read back as `[x, y]` instead of being dropped ([#195](https://github.com/maxcollombin/pycartosym/issues/195)).
+- CartoSym-CSS: symbolizer vendor properties (`vendor.<vendorName>.<propertyName>`) are written and read back instead of being dropped; a value without a CartoSym-CSS form is reported ([#196](https://github.com/maxcollombin/pycartosym/issues/196)).
+- CartoSym-CSS: a property path with a numeric part (`purpose.0`, `purpose.0.general`) in a conditional is read as one property instead of a tuple or a garbled comparison ([#194](https://github.com/maxcollombin/pycartosym/issues/194)).
+- CS-JSON: an angle given as the schema's `{"deg": …}` / `{"rad": …}` object (e.g. `transform.orientation` of a fill or stroke pattern) is accepted and kept as given instead of failing validation; CartoSym-CSS writes one holding an expression instead of failing ([#191](https://github.com/maxcollombin/pycartosym/issues/191)).
+- A one-line source string longer than a file name may be (a CS-JSON or CartoSym-CSS style passed to `read`) is read as content instead of raising `OSError: File name too long` on Python 3.10-3.13 ([#199](https://github.com/maxcollombin/pycartosym/issues/199)).
+- MapLibre: `isNull` is written as `["==", ["get", k], null]` and its negation as `["!=", ["get", k], null]`, which also hold for a property set to null, instead of `!has` / `has`; both are read back as `isNull` ([#197](https://github.com/maxcollombin/pycartosym/issues/197)).
+- MapLibre: a symbolizer with only vendor properties raises the unknown-vendor-extension error instead of being dropped without a warning ([#198](https://github.com/maxcollombin/pycartosym/issues/198)).
 
 ## [0.6.5] - 2026-11-16
 
 ### Fixed
 
-- CartoSym-CSS: `marker` and `label` set to `null`, to an empty `{ }` or to `{ elements: [] }` are kept in both directions instead of being merged into one form (#174).
-- CartoSym-CSS: a style with many rules converts instead of failing on the depth of the parse tree, which is now walked iteratively (#178).
-- CartoSym-CSS: `colorChannels` and `singleChannel` expressions are written back as infix CartoSym-CSS (#172), and `contains`, `startsWith` and `endsWith` as lower-camel-case function calls (#173).
-- CartoSym-CSS: `stroke.dashOffset` is kept (it was dropped without a warning) and written back (#182). SLD/SE and MapLibre raise a clear error for it, as neither has a mapping.
-- CartoSym-CSS: a `dashPattern` with units (`[ 8 px, 4 mm ]`) is read as unit values instead of being ignored (#183). SLD/SE writes lengths in pixels only; a length in another unit raises an error.
-- CartoSym-CSS: a bare name in label placement (`priority: elevation`) is a property reference, not a string (#184).
-- CartoSym-CSS: the hex colour of a `Dot`, and the `tint` and `blackTint` of an `Image`, are written as `[r, g, b]` like other colours (#185).
-- CartoSym-CSS: `''` and `\'` in a styling rule name are read as a quote, and the name is written back escaped (#179).
-- CartoSym-CSS: a call with several arguments in a property value (`stroke: { width: min(a, b) }`, `stroke.width: abs(a)`) is converted to an operation instead of being cut at the comma or turned into text; a quoted string or a `//` comment containing `,` or `;` no longer splits a block (#187).
+- CartoSym-CSS: `marker` and `label` set to `null`, to an empty `{ }` or to `{ elements: [] }` are kept in both directions instead of being merged into one form ([#174](https://github.com/maxcollombin/pycartosym/issues/174)).
+- CartoSym-CSS: a style with many rules converts instead of failing on the depth of the parse tree, which is now walked iteratively ([#178](https://github.com/maxcollombin/pycartosym/issues/178)).
+- CartoSym-CSS: `colorChannels` and `singleChannel` expressions are written back as infix CartoSym-CSS ([#172](https://github.com/maxcollombin/pycartosym/issues/172)), and `contains`, `startsWith` and `endsWith` as lower-camel-case function calls ([#173](https://github.com/maxcollombin/pycartosym/issues/173)).
+- CartoSym-CSS: `stroke.dashOffset` is kept (it was dropped without a warning) and written back ([#182](https://github.com/maxcollombin/pycartosym/issues/182)). SLD/SE and MapLibre raise a clear error for it, as neither has a mapping.
+- CartoSym-CSS: a `dashPattern` with units (`[ 8 px, 4 mm ]`) is read as unit values instead of being ignored ([#183](https://github.com/maxcollombin/pycartosym/issues/183)). SLD/SE writes lengths in pixels only; a length in another unit raises an error.
+- CartoSym-CSS: a bare name in label placement (`priority: elevation`) is a property reference, not a string ([#184](https://github.com/maxcollombin/pycartosym/issues/184)).
+- CartoSym-CSS: the hex colour of a `Dot`, and the `tint` and `blackTint` of an `Image`, are written as `[r, g, b]` like other colours ([#185](https://github.com/maxcollombin/pycartosym/issues/185)).
+- CartoSym-CSS: `''` and `\'` in a styling rule name are read as a quote, and the name is written back escaped ([#179](https://github.com/maxcollombin/pycartosym/issues/179)).
+- CartoSym-CSS: a call with several arguments in a property value (`stroke: { width: min(a, b) }`, `stroke.width: abs(a)`) is converted to an operation instead of being cut at the comma or turned into text; a quoted string or a `//` comment containing `,` or `;` no longer splits a block ([#187](https://github.com/maxcollombin/pycartosym/issues/187)).
 
 ## [0.6.4] - 2026-11-09
 
 ### Fixed
 
-- CartoSym-CSS: `a ? b : c ? d : e` is read right to left, as `a ? b : (c ? d : e)` (#167).
-- CartoSym-CSS: a function call or `^` in `colorChannels` / `singleChannel` is kept as an operation instead of becoming a property named after the text (#168).
-- CartoSym-CSS: data layer names in a selector are combined with OR, and with the other selectors with AND (`Roads Railways[level < 4]`); the writer emits that form back (#169).
+- CartoSym-CSS: `a ? b : c ? d : e` is read right to left, as `a ? b : (c ? d : e)` ([#167](https://github.com/maxcollombin/pycartosym/issues/167)).
+- CartoSym-CSS: a function call or `^` in `colorChannels` / `singleChannel` is kept as an operation instead of becoming a property named after the text ([#168](https://github.com/maxcollombin/pycartosym/issues/168)).
+- CartoSym-CSS: data layer names in a selector are combined with OR, and with the other selectors with AND (`Roads Railways[level < 4]`); the writer emits that form back ([#169](https://github.com/maxcollombin/pycartosym/issues/169)).
 
 ## [0.6.3] - 2026-11-03
 
@@ -143,9 +143,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - CartoSym-CSS: a boolean literal in a selector is written `true` / `false`, not `True` / `False`.
 - CartoSym-CSS: a single quote inside a string is doubled when writing (`'it''s'`) in selectors and metadata, and metadata strings read `''` and `\'` as a quote instead of a space or a backslash.
 - SLD/SE: a selector with `in` is written as an `ogc:Or` of `ogc:PropertyIsEqualTo` (Filter Encoding 1.1 has no `IN`).
-- SLD/SE: an image given by `path` is written as a relative `xlink:href` (as in the Annex B example) instead of failing; `se:Format` is taken from `type` or the file extension, and a scheme-less `xlink:href` is read back as `path` (#158).
-- SLD/SE: sizes keep their unit. `mm`, `cm`, `in` and `pt` are converted to pixels at 0.28 mm per pixel (the CartoSym default) and `uom` is written as `pixel`; `m` and `ft` are written with `uom` `metre` / `foot`; a symbolizer that mixes ground and pixel sizes, or an `em` / `pc` size, raises a clear error. A symbolizer's `uom` is read back (#160).
-- SLD/SE: a conditional expression (`cond ? a : b`) in a symbolizer is written as one rule per branch, filtered by the condition and its negation (SE has no conditional in a parameter value); a condition used twice splits once, a chain gives one rule more than its conditions, and a condition on the scale becomes a scale range. More than 16 rules raises an error (#159).
+- SLD/SE: an image given by `path` is written as a relative `xlink:href` (as in the Annex B example) instead of failing; `se:Format` is taken from `type` or the file extension, and a scheme-less `xlink:href` is read back as `path` ([#158](https://github.com/maxcollombin/pycartosym/issues/158)).
+- SLD/SE: sizes keep their unit. `mm`, `cm`, `in` and `pt` are converted to pixels at 0.28 mm per pixel (the CartoSym default) and `uom` is written as `pixel`; `m` and `ft` are written with `uom` `metre` / `foot`; a symbolizer that mixes ground and pixel sizes, or an `em` / `pc` size, raises a clear error. A symbolizer's `uom` is read back ([#160](https://github.com/maxcollombin/pycartosym/issues/160)).
+- SLD/SE: a conditional expression (`cond ? a : b`) in a symbolizer is written as one rule per branch, filtered by the condition and its negation (SE has no conditional in a parameter value); a condition used twice splits once, a chain gives one rule more than its conditions, and a condition on the scale becomes a scale range. More than 16 rules raises an error ([#159](https://github.com/maxcollombin/pycartosym/issues/159)).
 
 ## [0.6.2] - 2026-11-03
 
@@ -175,11 +175,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - CartoSym-CSS: a graphic's `position` with units (`3 px 4 px`) is read, instead of dropping the whole marker.
 - Dot pattern `distance`: the `{horizontal, vertical}` object and the `[h, v]` array are read, kept in CS-JSON and written back to CartoSym-CSS, instead of becoming text (CartoSym-CSS) or a validation error (CS-JSON).
 - CQL2: an expression that is only a string literal (`'abc'`) is the string `"abc"`, not a property reference; a label's `Text { text: 'Oslo' }` is the text Oslo, not the value of a property named Oslo.
-
-## 0.5.1 - 2026-10-19 (never tagged or published; included in 0.6.0)
-
-### Fixed
-
 - CartoSym-CSS: a stroke's `cap`, `join`, `dashPattern` (tuple `5 5` or array `[2, 1]`), `casing` and `center` (or `centerLine`) are read, also in the `stroke.casing: {...}` form, instead of being dropped without a trace; an unreadable `dashPattern` logs a warning. The writer writes them back instead of raising `NotImplementedError`. A stroke `pattern` graphic still raises.
 - CartoSym-CSS: a hexadecimal colour that is not 3, 6 or 8 digits (`#57510`) is a syntax error with its line and column, instead of passing through as an unreadable colour.
 - CQL2: an identifier on the right of a comparison (`a = b`) is a property reference, not the text `b`; a double-quoted token (`"my col" = 1`) is an identifier, not a string. A bare word against a system identifier (`dataLayer.type = vector`) stays an enumeration value.
@@ -307,6 +302,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `Font` accepts `color`, `opacity` and `outline`, as the CartoSym-JSON schema defines.
 
+## [0.2.2] - 2026-09-12
+
+### Fixed
+
+- PyPI page: relative links in the README, which do not resolve on PyPI, point to the repository.
+
+## [0.2.1] - 2026-09-12
+
+### Fixed
+
+- PyPI page: the description was the README of an earlier version.
+
+## [0.2.0] - 2026-09-12
+
+### Added
+
+- First release on PyPI: CartoSym-CSS ↔ CS-JSON conversion, SLD/SE and MapLibre codecs, CQL2 and the `cartosym` CLI.
+
 [Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...HEAD
 [0.8.0]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...v0.7.0
@@ -331,3 +344,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 [0.3.2]: https://github.com/maxcollombin/pycartosym/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/maxcollombin/pycartosym/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/maxcollombin/pycartosym/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/maxcollombin/pycartosym/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/maxcollombin/pycartosym/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/maxcollombin/pycartosym/releases/tag/v0.2.0

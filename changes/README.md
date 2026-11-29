@@ -10,9 +10,12 @@ Name: `<issue>.<type>.md`, or `+<short-name>.<type>.md` when there is no issue. 
 `deprecated`, `removed`, `fixed` or `security`. Two entries for the same issue and type:
 `253.fixed.md`, `253.fixed.1.md`.
 
-Content: one sentence or a short paragraph, ending with a full stop, without the issue number
-(it is added from the file name). Start with the format or component, say what is now right and
-what was wrong before:
+Content: one or two lines (about 200 characters at most), ending with a full stop, without the
+issue number (it is added, as a link, from the file name). Start with the format or component, say
+what is now right and what was wrong before; leave the technical detail to the issue or pull
+request. A `Changed` entry also says what a user has to do. Link any other reference, such as
+`[opengeospatial/cartographic-symbology#259](https://github.com/opengeospatial/cartographic-symbology/issues/259)`:
+a bare `owner/repo#n` is not a link in a Markdown file.
 
 ```text
 CQL2-JSON: an empty `in` list is written `[]`; it was written `{}`.
