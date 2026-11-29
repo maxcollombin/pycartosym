@@ -26,12 +26,13 @@ from ..base import CodecReader
 from ._dialect import SE_1_1_0, SLD_1_0_0, SldDialect
 from ._filter import (
     filter_xml_to_selector,
+    merge_datalayer_type,
     merge_feature_pass,
     merge_feature_type_name,
     merge_scale_denominators,
     merge_visualization_pass,
 )
-from ._symbolizer import elements_to_symbolizer
+from ._symbolizer import _COVERAGE, elements_to_symbolizer
 from ._xml_helpers import OGC, SLD, local_name
 
 _OVERRIDING_KINDS = frozenset({"LineSymbolizer", "PolygonSymbolizer"})
@@ -217,6 +218,10 @@ class SldReader(CodecReader):
                     )
                     continue
             selector = merge_visualization_pass(pass_number, selector)
+            if rule_dict.pop(_COVERAGE, False):
+                # a RasterSymbolizer drawing the coverage with the default
+                # rendering: the selector is what says it is a coverage
+                selector = merge_datalayer_type("coverage", selector)
             selector = merge_feature_type_name(feature_type_name, selector)
             if selector is not None:
                 rule_dict["selector"] = selector
@@ -299,5 +304,11 @@ class SldReader(CodecReader):
                 rule_dict["_later_passes"] = [
                     elements_to_symbolizer(self.d, group) for group in passes[1:]
                 ]
+            for symbolizer in [
+                rule_dict["symbolizer"],
+                *rule_dict.get("_later_passes", []),
+            ]:
+                if symbolizer.pop(_COVERAGE, False):
+                    rule_dict[_COVERAGE] = True
 
         return rule_dict, is_else

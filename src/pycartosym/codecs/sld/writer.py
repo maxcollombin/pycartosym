@@ -30,6 +30,7 @@ from ._filter import (
     extract_feature_type_name,
     extract_scale_denominators,
     extract_visualization_pass,
+    is_coverage_selector,
     selector_to_filter_xml,
 )
 from ._symbolizer import has_raster_fields, symbolizer_to_elements
@@ -195,7 +196,8 @@ class SldWriter(CodecWriter):
         # to se:CoverageStyle/se:CoverageName in SE 1.1.0; SLD 1.0.0 has no
         # CoverageStyle, so raster stays in a plain FeatureTypeStyle.
         is_coverage = any(
-            self._rule_has_raster(rule) for rule, _ in rules_and_selectors
+            self._rule_has_raster(rule) or is_coverage_selector(rule.selector)
+            for rule, _ in rules_and_selectors
         )
         if is_coverage and self.d.coverage_style:
             fts = self.d.el("CoverageStyle")
@@ -259,7 +261,11 @@ class SldWriter(CodecWriter):
         remaining_selector: dict | None,
     ) -> etree._Element | None:
         sym_elements = (
-            symbolizer_to_elements(self.d, rule.symbolizer)
+            symbolizer_to_elements(
+                self.d,
+                rule.symbolizer,
+                coverage=is_coverage_selector(rule.selector),
+            )
             if rule.symbolizer is not None
             else []
         )
