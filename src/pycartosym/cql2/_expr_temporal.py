@@ -8,9 +8,9 @@ is the more correct home now that a split makes that grouping explicit.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ._expr_arithmetic import NumericExpression
 from ._expr_base import Expression, ExpressionType
@@ -108,20 +108,18 @@ class TemporalPredicate(BoolExpression):
         "t_before",
         "t_after",
         "t_meets",
-        "t_metby",
+        "t_metBy",
         "t_overlaps",
-        "t_overlappedby",
-        # OGC 21-065r2's Allen-relation names are "starts"/"startedby" and
-        # "finishes"/"finishedby" (matching `T_STARTS`/`T_STARTEDBY`/
-        # `T_FINISHES`/`T_FINISHEDBY` in the CQL2-Text grammar) — this
-        # Literal previously spelled them "begins"/"begunby"/"ends"/
-        # "endedby", which no CQL2-Text/JSON producer ever emits.
+        "t_overlappedBy",
+        # OGC 21-065r2's Allen-relation names, spelled as in CQL2-JSON
+        # (`t_metBy`, `t_startedBy`...; CQL2-Text is case-insensitive). An
+        # all-lower-case op, written by pycartosym before 0.9, is still read.
         "t_starts",
-        "t_startedby",
+        "t_startedBy",
         "t_during",
         "t_contains",
         "t_finishes",
-        "t_finishedby",
+        "t_finishedBy",
         "t_equals",
         "t_intersects",
         "t_disjoint",
@@ -133,6 +131,14 @@ class TemporalPredicate(BoolExpression):
         "overlaps",
     ]
     args: list[Expression]
+
+    @field_validator("op", mode="before")
+    @classmethod
+    def _canonical_case(cls, value: Any) -> Any:
+        """Read ``t_metby`` (any case) as CQL2's ``t_metBy``."""
+        if isinstance(value, str):
+            return _TEMPORAL_OP_CASE.get(value.lower(), value)
+        return value
 
     def normalised_op(self) -> str:
         """Return the CQL2-standard t_ prefixed operator name."""
@@ -185,3 +191,10 @@ class TemporalLiteral(TemporalExpression):
         elif "interval" in data:
             return cls(temporal_type="interval", interval=data["interval"])
         raise ValueError(f"Unknown temporal literal format: {data}")
+
+
+# lower-case -> CQL2 spelling of every TemporalPredicate op.
+_TEMPORAL_OP_CASE = {
+    str(op).lower(): str(op)
+    for op in get_args(TemporalPredicate.model_fields["op"].annotation)
+}
