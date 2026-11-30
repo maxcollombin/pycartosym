@@ -6,10 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
-
-- SLD 1.0 reader: a `ColorMap` of type `values` or `intervals` reads as conditional `colorChannels` and `alphaChannel` expressions on the `GrayChannel` band, and a `ColorMapEntry` `opacity` as an `opacityMap`; both raised `NotImplementedError` before. Entry labels are reported as lost (#308)
-
 ## [0.8.1] - 2026-11-29
 
 ### Fixed
