@@ -5,7 +5,8 @@ Covers ``{Point,Line,Polygon,Text,Raster}Symbolizer``.
 Scope: vector symbolizers plus basic Part-1 raster/coverage styling
 (channels, color map, shaded relief). ``Fill.hatch/dotpattern/stipple``,
 ``Stroke.casing/center``, ``Label.placement``,
-``Symbolizer.alphaChannel``, ``Symbolizer.opacityMap``, and
+``Symbolizer.alphaChannel``, ``Symbolizer.opacityMap`` (written only; an
+SLD 1.0.0 ``ColorMap`` reads into them), and
 ``HillShading.sun``/``colorMap``/``opacityMap`` are all out of scope and
 raise :exc:`NotImplementedError` naming the field — per this project's
 lossless-transcoding requirement, out-of-scope content must fail loudly
@@ -175,6 +176,7 @@ concept and still raises.
 
 from __future__ import annotations
 
+import logging
 import math
 import mimetypes
 from collections.abc import Callable
@@ -211,6 +213,8 @@ from ._types import (
     unit_magnitude,
 )
 from ._xml_helpers import OGC, XLINK, element_text, local_name
+
+logger = logging.getLogger(__name__)
 
 _ANCHOR_X = {"left": "0", "center": "0.5", "right": "1"}
 _ANCHOR_Y = {"top": "1", "middle": "0.5", "bottom": "0"}
@@ -2420,46 +2424,140 @@ def _parse_channel_selection(d: SldDialect, cs_el: etree._Element) -> dict:
     )
 
 
-def _parse_color_map_entries(d: SldDialect, cm_el: etree._Element) -> list:
+# (quantity, [r, g, b], label, opacity) of one <ColorMapEntry>
+_MapEntry = tuple[float, list, str | None, float | None]
+
+
+def _parse_color_map_entries(
+    d: SldDialect, cm_el: etree._Element, channels: dict
+) -> dict:
     """Parse the SLD 1.0.0 ``<ColorMap><ColorMapEntry/></ColorMap>`` form.
 
-    ``<ColorMapEntry color quantity [label]/>`` maps 1:1 to a
-    ``[threshold, colour, label?]`` model entry. A ``type`` other than the
-    default ``ramp`` (``intervals`` / ``values``) or a per-entry
-    ``opacity`` has no CartoSym ``colorMap`` representation and raises.
+    Returns the Symbolizer properties it maps to. The default ``ramp`` type
+    gives a ``colorMap`` of ``[value, colour, label?]`` entries, and a
+    per-entry ``opacity`` an ``opacityMap`` on the same values (Annex B,
+    SLD 1.0.0). ``values`` and ``intervals`` are not interpolated, which a
+    ``colorMap`` always is: see :func:`_classified_color_map`.
     """
-    map_type = cm_el.get("type")
-    if map_type is not None and map_type != "ramp":
-        raise NotImplementedError(
-            f"<ColorMap type={map_type!r}> has no CartoSym colorMap mapping "
-            "(only the default 'ramp' form is supported)"
-        )
-    entries = d.findall(cm_el, "ColorMapEntry")
-    if not entries:
+    map_type = cm_el.get("type", "ramp")
+    if map_type not in ("ramp", "values", "intervals"):
+        raise NotImplementedError(f"<ColorMap type={map_type!r}> is not an SLD type")
+    entry_els = d.findall(cm_el, "ColorMapEntry")
+    if not entry_els:
         raise NotImplementedError("<ColorMap> without any <ColorMapEntry>")
-    pairs: list = []
-    for entry in entries:
-        if entry.get("opacity") is not None:
-            raise NotImplementedError(
-                "<ColorMapEntry opacity=...> has no CartoSym colorMap mapping"
-            )
+    entries: list[_MapEntry] = []
+    for entry in entry_els:
         color = entry.get("color")
         quantity = entry.get("quantity")
         if color is None or quantity is None:
             raise NotImplementedError(
                 "<ColorMapEntry> must carry both color and quantity"
             )
-        pair: list = [parse_number(quantity), parse_color(color)]
-        label = entry.get("label")
+        opacity = entry.get("opacity")
+        number, rgb = parse_number(quantity), parse_color(color)
+        assert number is not None and rgb is not None  # both attributes are set
+        entries.append(
+            (
+                number,
+                rgb,
+                entry.get("label"),
+                None if opacity is None else parse_opacity(opacity),
+            )
+        )
+    if map_type != "ramp":
+        return _classified_color_map(map_type, entries, channels)
+    pairs: list = []
+    for quantity, color, label, _ in entries:
+        pair: list = [quantity, color]
         if label is not None:
             pair.append(label)
         pairs.append(pair)
-    return pairs
+    result: dict = {"colorMap": pairs}
+    if any(e[3] is not None for e in entries):
+        result["opacityMap"] = [[e[0], 1.0 if e[3] is None else e[3]] for e in entries]
+    return result
+
+
+def _conditional_chain(conditions: list, branches: list, default: Any) -> Any:
+    """``c0 ? b0 : (c1 ? b1 : ... default)``."""
+    expr = default
+    for condition, branch in reversed(list(zip(conditions, branches))):
+        expr = {"op": "?:", "args": [condition, branch, expr]}
+    return expr
+
+
+def _classified_color_map(
+    map_type: str,
+    entries: list[_MapEntry],
+    channels: dict,
+) -> dict:
+    """Map a ``values`` / ``intervals`` ColorMap to conditional expressions.
+
+    Bounds follow GeoTools, which renders GeoServer's SLD: with ``values``,
+    a cell takes the colour of the entry whose quantity it equals and is not
+    drawn otherwise; with ``intervals``, it takes the colour of the first
+    entry whose quantity it is below, and is not drawn from the last
+    quantity up. ``colorChannels`` gets the colours and ``alphaChannel`` the
+    opacities (0 for the cells not drawn). The value tested is the band of
+    the ``GrayChannel``, which the conditionals replace: the band a ColorMap
+    reads by default (``fields[0]``) has no CartoSym identifier.
+    """
+    if "colorChannels" in channels:
+        raise NotImplementedError(
+            f"<ColorMap type={map_type!r}> with an RGB ChannelSelection: a "
+            "ColorMap reads a single band"
+        )
+    single = channels.pop("singleChannel", None)
+    if single is None:
+        raise NotImplementedError(
+            f"<ColorMap type={map_type!r}> needs a GrayChannel naming its band: "
+            "the band it reads by default has no CartoSym identifier"
+        )
+    quantities = [e[0] for e in entries]
+    if map_type == "intervals":
+        if len(entries) < 2:
+            raise NotImplementedError(
+                "<ColorMap type='intervals'> needs at least two entries"
+            )
+        if any(a >= b for a, b in zip(quantities, quantities[1:])):
+            raise NotImplementedError(
+                "<ColorMap type='intervals'> quantities must strictly increase"
+            )
+        conditions = [{"op": "<", "args": [single, q]} for q in quantities]
+    else:
+        if len(set(quantities)) != len(quantities):
+            raise NotImplementedError(
+                "<ColorMap type='values'> with a repeated quantity"
+            )
+        conditions = [{"op": "=", "args": [single, q]} for q in quantities]
+    # colorChannels components run from 0 to 1 (schema ``color0to1``)
+    colors = [[round(c / 255, 4) for c in e[1]] for e in entries]
+    opacities = [1.0 if e[3] is None else e[3] for e in entries]
+    if len(set(opacities)) == 1:
+        if map_type == "intervals":
+            drawn = conditions[-1]
+        elif len(quantities) == 1:
+            drawn = conditions[0]
+        else:
+            drawn = {"op": "in", "args": [single, quantities]}
+        alpha = {"op": "?:", "args": [drawn, opacities[0], 0.0]}
+    else:
+        alpha = _conditional_chain(conditions, opacities, 0.0)
+    labels = [e[2] for e in entries if e[2] is not None]
+    if labels:
+        logger.warning(
+            "<ColorMap type=%r>: the entry labels %s have no place in a "
+            "conditional expression and are not kept",
+            map_type,
+            labels,
+        )
+    return {
+        "colorChannels": _conditional_chain(conditions[:-1], colors[:-1], colors[-1]),
+        "alphaChannel": alpha,
+    }
 
 
 def _parse_color_map(d: SldDialect, cm_el: etree._Element) -> list:
-    if d.raster_colormap == "entry":
-        return _parse_color_map_entries(d, cm_el)
     categorize_el = d.find(cm_el, "Categorize")
     if categorize_el is None:
         raise NotImplementedError(
@@ -2534,7 +2632,10 @@ def _parse_raster_symbolizer(d: SldDialect, el: etree._Element) -> dict:
         result.update(_parse_channel_selection(d, cs_el))
     cm_el = d.find(el, "ColorMap")
     if cm_el is not None:
-        result["colorMap"] = _parse_color_map(d, cm_el)
+        if d.raster_colormap == "entry":
+            result.update(_parse_color_map_entries(d, cm_el, result))
+        else:
+            result["colorMap"] = _parse_color_map(d, cm_el)
     sr_el = d.find(el, "ShadedRelief")
     if sr_el is not None:
         result["hillShading"] = _parse_shaded_relief(d, sr_el)
