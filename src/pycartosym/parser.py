@@ -30,6 +30,7 @@ from .ast_converter import (
     _coerce_unit_scalar,
     _normalize_graphic_element,
     _opacity_value,
+    _split_top_level,
     convert_ast_to_pydantic,
     split_property_block,
 )
@@ -78,6 +79,53 @@ def _empty_form(value: str | None) -> str | None:
     if _EMPTY_ELEMENTS_RE.fullmatch(text):
         return "no-elements"
     return None
+
+
+def _map_color(text: str) -> Any:
+    """The colour of a map entry: ``r g b`` (0-255) or a hex / named colour."""
+    parts = text.split()
+    if len(parts) == 3:
+        return [int(part) for part in parts]
+    if len(parts) == 1:
+        return parts[0]
+    raise ValueError(text)
+
+
+def _parse_value_map(prop_value: str, name: str, second: Any) -> Any:
+    """Parse a ``colorMap`` / ``opacityMap`` array into CartoSym-JSON entries.
+
+    An entry is a tuple (``0 #FFFFB2``, ``0 255 255 178``, ``0 0.5``), which
+    cannot hold a string, or an instance with inferred members
+    (``{0, #FFFFB2, 'low'}``), whose optional third member is the entry's
+    ``name`` for the legend (/req/coverage/color-map). An entry read neither
+    way raises rather than leaving a schema-invalid placeholder.
+    """
+    value = prop_value.strip()
+    if not (value.startswith("[") and value.endswith("]")):
+        return {"raw_value": prop_value}
+    entries: list = []
+    for segment in _split_top_level(value[1:-1].strip()):
+        try:
+            if segment.startswith("{") and segment.endswith("}"):
+                members = split_property_block(segment[1:-1])
+                if len(members) not in (2, 3):
+                    raise ValueError(segment)
+                entry = [float(members[0]), second(members[1])]
+                if len(members) == 3:
+                    label = members[2]
+                    if not (len(label) >= 2 and label[0] == label[-1] == "'"):
+                        raise ValueError(segment)
+                    entry.append(label[1:-1].replace("''", "'"))
+            else:
+                head, _, rest = segment.partition(" ")
+                entry = [float(head), second(rest.strip())]
+        except ValueError:
+            raise ValueError(
+                f"{name}: cannot read the entry {segment!r} (expected "
+                "'value color', 'value opacity' or '{value, color, 'name'}')"
+            ) from None
+        entries.append(entry)
+    return entries
 
 
 def _vendor_value(text: str, expr_ctx: Any = None) -> Any:
@@ -1607,67 +1655,12 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             symbolizer.hill_shading = self._parse_hill_shading_object(properties)
 
     def _parse_color_map(self, prop_value: str):
-        """Parse color map from string format."""
-        try:
-            # Handle array format: [0 96 136 73, 900 226 219 167, ...]
-            # or [0 black, 0.15 gray, ...]
-            if prop_value.startswith("[") and prop_value.endswith("]"):
-                content = prop_value.strip("[]").strip()
-                if content:
-                    # Split by commas first
-                    segments = [seg.strip() for seg in content.split(",")]
-                    parsed_segments: list = []
-                    for seg in segments:
-                        # Each segment is "value r g b" or "value colorName"
-                        parts = seg.strip().split()
-                        if len(parts) >= 4:
-                            try:
-                                value = float(parts[0])
-                                r, g, b = int(parts[1]), int(parts[2]), int(parts[3])
-                                parsed_segments.append([value, [r, g, b]])
-                            except (ValueError, IndexError):
-                                parsed_segments.append({"raw": seg})
-                        elif len(parts) == 2:
-                            # Format: "value colorName" (e.g., "0 black")
-                            try:
-                                value = float(parts[0])
-                                color_name = parts[1]
-                                parsed_segments.append([value, color_name])
-                            except ValueError:
-                                parsed_segments.append({"raw": seg})
-                        else:
-                            parsed_segments.append({"raw": seg})
-                    return parsed_segments
-            return {"raw_value": prop_value}
-        except Exception:
-            return {"raw_value": prop_value}
+        """Parse a ``colorMap``: ``[v r g b, v #hex, {v, color, 'name'}, ...]``."""
+        return _parse_value_map(prop_value, "colorMap", _map_color)
 
     def _parse_opacity_map(self, prop_value: str):
-        """Parse opacity map from string format."""
-        try:
-            # Handle array format: [0 0.75, 0.15 0.50, ...]
-            if prop_value.startswith("[") and prop_value.endswith("]"):
-                content = prop_value.strip("[]").strip()
-                if content:
-                    # Split by commas first
-                    segments = [seg.strip() for seg in content.split(",")]
-                    parsed_segments: list = []
-                    for seg in segments:
-                        # Each segment is "value opacity"
-                        parts = seg.strip().split()
-                        if len(parts) >= 2:
-                            try:
-                                value = float(parts[0])
-                                opacity = float(parts[1])
-                                parsed_segments.append([value, opacity])
-                            except (ValueError, IndexError):
-                                parsed_segments.append({"raw": seg})
-                        else:
-                            parsed_segments.append({"raw": seg})
-                    return parsed_segments
-            return {"raw_value": prop_value}
-        except Exception:
-            return {"raw_value": prop_value}
+        """Parse an ``opacityMap``: ``[v opacity, {v, opacity, 'name'}, ...]``."""
+        return _parse_value_map(prop_value, "opacityMap", float)
 
     def _parse_hill_shading_object(self, properties: dict):
         """Parse hill shading object from properties."""
