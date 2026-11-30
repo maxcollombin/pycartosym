@@ -21,11 +21,13 @@ from pycartosym.models.symbolizers import Marker as ModelMarker
 from pycartosym.models.symbolizers import Stroke as ModelStroke
 from pycartosym.models.symbolizers import Symbolizer as ModelSymbolizer
 from pycartosym.models.types import json_unit
+from pycartosym.models.value_expressions import VariableRef
 
 from .ast import Metadata, StyleSheet, StylingRule, StylingRuleList
 from .ast import PropertyAssignment as AstPropertyAssignment
 from .ast_converter import (
     _IDENTIFIER_RE,
+    AstToPydanticConverter,
     _coerce_transform,
     _coerce_unit_scalar,
     _normalize_graphic_element,
@@ -208,6 +210,8 @@ _STROKE_STYLING_PROPERTIES = {
 
 # Members of `fill: {...}` / `stroke: {...}` that are read; any other one is
 # reported and ignored. `alter` is handled by the caller.
+_VARIABLE_REF_RE = re.compile(r"@([A-Za-z_][A-Za-z0-9_]*)")
+
 _FILL_PROPERTIES = frozenset(
     {"alter", "color", "opacity", "hatch", "dotpattern", "stipple", "pattern"}
 )
@@ -1016,6 +1020,43 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 self.stylesheet.metadata = []
             self.stylesheet.metadata.append(metadata)
 
+    def _variable_instance(self, name: str | None, source: str, expr_ctx) -> Any:
+        """The CartoSym-JSON value of a variable holding a fill or a stroke.
+
+        ``@outline = { color: #232323; width: 0.2 m };`` is read as the object
+        ``stroke: { ... }`` would hold (opengeospatial/cartographic-symbology
+        #275). Which of the two it is comes from its members; color and opacity
+        alone mean the same in both. Any other instance stays text, as before.
+        """
+        keys = {
+            part.split(":", 1)[0].strip()
+            for part in split_property_block(source.strip()[1:-1])
+            if ":" in part
+        }
+        kind = (
+            "stroke"
+            if keys <= _STROKE_PROPERTIES
+            else "fill" if keys <= _FILL_PROPERTIES else None
+        )
+        if kind is None or not keys:
+            logger.warning(
+                "variable @%s: an instance other than a fill or a stroke is "
+                "kept as text",
+                name,
+            )
+            return source
+        holder = ModelSymbolizer()
+        self._handle_object_property(kind, source, holder, expr_ctx)
+        converter = AstToPydanticConverter()
+        converted = (
+            converter._convert_stroke(holder.stroke)
+            if kind == "stroke"
+            else converter._convert_fill(holder.fill)
+        )
+        if converted is None:
+            return source
+        return converted.model_dump(exclude_none=True, by_alias=True)
+
     def enterVariableDef(self, ctx):
         """Handle entering a variable definition (@var = expr;)."""
         from .ast import Variable as AstVariable
@@ -1028,7 +1069,12 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         expr_ctx = ctx.expression()
         if expr_ctx:
             text = expr_ctx.getText()
-            if text.startswith("'") and text.endswith("'"):
+            if text.startswith("{") and text.endswith("}"):
+                source = expr_ctx.start.getInputStream().getText(
+                    expr_ctx.start.start, expr_ctx.stop.stop
+                )
+                value = self._variable_instance(name, source, expr_ctx)
+            elif text.startswith("'") and text.endswith("'"):
                 value = text.strip("'")
             else:
                 try:
@@ -1371,6 +1417,14 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         # ``fill: null`` / ``stroke: null``: not drawn (recorded in model_fields_set)
         if prop_name in ("fill", "stroke") and _empty_form(prop_value) == "null":
             setattr(symbolizer, prop_name, None)
+            return
+        # ``stroke: @outline``: a variable holding the whole fill or stroke
+        variable = _VARIABLE_REF_RE.fullmatch(prop_value.strip())
+        if prop_name in ("fill", "stroke") and variable:
+            ref = VariableRef.model_validate(
+                {"$ref": f"#/$variables/{variable.group(1)}"}
+            )
+            setattr(symbolizer, prop_name, ref)
             return
 
         # Special handler for marker property (must be first, not nested)
