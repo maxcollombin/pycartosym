@@ -464,6 +464,19 @@ def _coerce_shape_style_dict(d: dict) -> None:
             d[k] = v
 
 
+def _selector_arg(condition: Any) -> Any:
+    """One selector of a chain, as CS-JSON.
+
+    A bare identifier (``[marked]``) comes back from ``expression_to_json`` as
+    a plain string, which ``post_process_selector`` turns into a property;
+    keeping only dicts dropped it from the chain silently (#305).
+    """
+    json_condition = expression_to_json(condition)
+    if json_condition is None:
+        raise ValueError(f"selector {condition!r} has no CS-JSON form")
+    return json_condition
+
+
 def _split_top_level(text: str, sep: str = ",") -> list[str]:
     """Split on *sep* outside brackets, parentheses and quotes."""
     parts, depth, quote, cur = [], 0, None, []
@@ -871,13 +884,9 @@ class AstToPydanticConverter:
                             )
                         elif hasattr(sel, "conditions") and sel.conditions:
                             for condition in sel.conditions:
-                                json_condition = expression_to_json(condition)
-                                if isinstance(json_condition, dict):
-                                    selector_args.append(json_condition)
+                                selector_args.append(_selector_arg(condition))
                         elif hasattr(sel, "expression") and sel.expression:
-                            json_expr = expression_to_json(sel.expression)
-                            if isinstance(json_expr, dict):
-                                selector_args.append(json_expr)
+                            selector_args.append(_selector_arg(sel.expression))
                     # Data layer names are alternatives (OR) among themselves
                     # but are ANDed with the other selectors (clause 17).
                     if len(layer_ids) > 1:
@@ -903,9 +912,7 @@ class AstToPydanticConverter:
                         if len(sel.conditions) > 1:
                             condition_args = []
                             for condition in sel.conditions:
-                                json_condition = expression_to_json(condition)
-                                if isinstance(json_condition, dict):
-                                    condition_args.append(json_condition)
+                                condition_args.append(_selector_arg(condition))
                             if condition_args:
                                 selector = {"op": "and", "args": condition_args}
                         else:
