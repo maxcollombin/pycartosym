@@ -564,6 +564,11 @@ class Converter:
                 )
             else:
                 color_str = self._format_color(color)
+            if len(entry) == 3:  # a name for the legend: only an instance holds it
+                return (
+                    f"{{{threshold}, {self._format_color(color)}, "
+                    f"{quote_string(entry[2])}}}"
+                )
             return f"{threshold} {color_str}"
         return str(entry)
 
@@ -579,7 +584,9 @@ class Converter:
         if isinstance(opacity_map, list):
             entries = []
             for e in opacity_map:
-                if isinstance(e, (list, tuple)) and len(e) >= 2:
+                if isinstance(e, (list, tuple)) and len(e) == 3:
+                    entries.append(f"{{{e[0]}, {e[1]}, {quote_string(e[2])}}}")
+                elif isinstance(e, (list, tuple)) and len(e) >= 2:
                     entries.append(f"{e[0]} {e[1]}")
                 else:
                     entries.append(str(e))
