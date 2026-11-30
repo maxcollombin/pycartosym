@@ -30,6 +30,7 @@ from .models import (
     Symbolizer,
 )
 from .models.types import WebColorName, json_unit
+from .models.value_expressions import VariableRef
 
 logger = logging.getLogger(__name__)
 
@@ -373,6 +374,8 @@ def _reference_variables(style: Style, names: set[str]) -> Style:
 
     data = style.model_dump(exclude_none=True)
     data["stylingRules"] = _walk(data["stylingRules"])
+    if "$variables" in data:  # a variable built from others: @a = { color: @b }
+        data["$variables"] = _walk(data["$variables"])
     return Style.model_validate(data)
 
 
@@ -979,12 +982,20 @@ class AstToPydanticConverter:
 
             # Complex properties
             if hasattr(ast_symbolizer, "fill") and ast_symbolizer.fill:
-                fill = self._convert_fill(ast_symbolizer.fill)
+                fill = (
+                    ast_symbolizer.fill  # a variable holding the whole fill
+                    if isinstance(ast_symbolizer.fill, VariableRef)
+                    else self._convert_fill(ast_symbolizer.fill)
+                )
                 if fill:
                     symbolizer_data["fill"] = fill
 
             if hasattr(ast_symbolizer, "stroke") and ast_symbolizer.stroke:
-                stroke = self._convert_stroke(ast_symbolizer.stroke)
+                stroke = (
+                    ast_symbolizer.stroke
+                    if isinstance(ast_symbolizer.stroke, VariableRef)
+                    else self._convert_stroke(ast_symbolizer.stroke)
+                )
                 if stroke:
                     symbolizer_data["stroke"] = stroke
 

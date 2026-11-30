@@ -12,13 +12,20 @@ import os
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from .cql2.to_json import split_on_comparison_operator
 from .cql2.to_text import quote_string
 from .models import Style
+from .models.symbolizers import Fill, Stroke
 from .models.types import UnitType, WebColorName, cscss_unit, json_unit
+from .models.value_expressions import VariableRef
 from .parser import CartoSymParser
 
 logger = logging.getLogger(__name__)
+
+# Members that make a dict an expression rather than an instance
+_EXPRESSION_KEYS = frozenset({"op", "property", "sysId", "$ref"})
 
 _UNIT_KEYS = {u.value for u in UnitType}
 
@@ -242,11 +249,29 @@ class Converter:
         """
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return str(value)
+        if isinstance(value, dict) and not value.keys() & _EXPRESSION_KEYS:
+            return self._format_instance_variable(value)
         if isinstance(value, dict):  # an expression: `3 px`, `@a * 2`...
             return self._format_selector_expr(value)
         if isinstance(value, list):  # a colour: [r, g, b]
             return self._format_color(value)
         return quote_string(value)
+
+    def _format_instance_variable(self, value: dict) -> str:
+        """A variable holding a whole stroke or fill, as a ``{ ... }`` instance."""
+        for model, to_css in ((Stroke, self._stroke_to_css), (Fill, self._fill_to_css)):
+            try:
+                part = model.model_validate(value)
+            except ValidationError:
+                continue
+            lines = to_css(part)
+            if len(lines) == 1:
+                body = str(lines[0]).strip()
+                return body[body.index(":") + 1 :].strip().removesuffix(";")
+        raise NotImplementedError(
+            f"A variable holding {value!r} has no CartoSym-CSS form "
+            "(only a fill or a stroke is written as an instance)"
+        )
 
     @staticmethod
     def _comment_lines(text: str) -> list[str]:
@@ -409,11 +434,15 @@ class Converter:
         # unsets the default (writing nothing would leave the default in place).
         explicit: set[str] = getattr(symbolizer, "model_fields_set", set())
         # Vector symbolizers
-        if getattr(symbolizer, "fill", None):
+        if isinstance(getattr(symbolizer, "fill", None), VariableRef):
+            lines.append(f"  fill: @{symbolizer.fill.variable_name};")
+        elif getattr(symbolizer, "fill", None):
             lines.extend(self._fill_to_css(symbolizer.fill))
         elif "fill" in explicit:
             lines.append("  fill: null;")
-        if getattr(symbolizer, "stroke", None):
+        if isinstance(getattr(symbolizer, "stroke", None), VariableRef):
+            lines.append(f"  stroke: @{symbolizer.stroke.variable_name};")
+        elif getattr(symbolizer, "stroke", None):
             lines.extend(self._stroke_to_css(symbolizer.stroke))
         elif "stroke" in explicit:
             lines.append("  stroke: null;")
