@@ -50,7 +50,20 @@ def test_models_read_a_valid_document(case):
     Style.from_dict(case["document"])
 
 
-@pytest.mark.parametrize("case", _VALID, ids=_id)
+# Valid in the exported cases, rejected by the current schema of the standard
+# (an element update is an array, not a lone object): drop the entry when the
+# cases are exported again.
+_OUTDATED = {"other: clause 16 elements index example"}
+
+
+def _expect_valid(case: dict[str, Any]) -> Any:
+    marks = []
+    if _id(case) in _OUTDATED:
+        marks.append(pytest.mark.xfail(strict=True, reason="outdated exported case"))
+    return pytest.param(case, id=_id(case), marks=marks)
+
+
+@pytest.mark.parametrize("case", [_expect_valid(c) for c in _VALID])
 def test_bundled_schema_accepts_a_valid_document(case):
     assert _validator().is_valid(case["document"])
 

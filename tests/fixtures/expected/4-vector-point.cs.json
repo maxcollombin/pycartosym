@@ -149,31 +149,33 @@
                     "$comment": "Add a Text graphic to Marker at 1:5000",
                     "marker": {
                       "alter": true,
-                      "elements": {
-                        "index": 1,
-                        "value": {
-                          "type": "Text",
-                          "position": {
-                            "x": 20.0,
-                            "y": 0.0
-                          },
-                          "text": {
-                            "property": "Name"
-                          },
-                          "alignment": [
-                            "left",
-                            "middle"
-                          ],
-                          "font": {
-                            "face": "Arial",
-                            "size": 12,
-                            "bold": false,
-                            "italic": false,
-                            "opacity": 1.0,
-                            "color": "darkGray"
+                      "elements": [
+                        {
+                          "index": 1,
+                          "value": {
+                            "type": "Text",
+                            "position": {
+                              "x": 20.0,
+                              "y": 0.0
+                            },
+                            "text": {
+                              "property": "Name"
+                            },
+                            "alignment": [
+                              "left",
+                              "middle"
+                            ],
+                            "font": {
+                              "face": "Arial",
+                              "size": 12,
+                              "bold": false,
+                              "italic": false,
+                              "opacity": 1.0,
+                              "color": "darkGray"
+                            }
                           }
                         }
-                      }
+                      ]
                     }
                   }
                 }

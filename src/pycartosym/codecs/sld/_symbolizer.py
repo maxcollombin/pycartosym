@@ -186,6 +186,7 @@ from urllib.parse import urlparse
 from lxml import etree
 
 from ...models.base import BaseCartoSymModel
+from ...models.symbolizers import indexed_element_updates
 from ...models.types import UnitType, UnitValue
 from ...models.value_expressions import (
     ArithmeticExpression,
@@ -525,7 +526,7 @@ def _graphic_elements_to_symbolizers(
 ) -> list[etree._Element]:
     if elements is None:
         return []
-    if isinstance(elements, dict) and "index" in elements and "value" in elements:
+    if indexed_element_updates(elements) is not None:
         raise NotImplementedError(
             "Indexed marker/label element overrides ({index, value}) are "
             "not supported by this codec — the rule's element list must "
