@@ -427,13 +427,21 @@ class LabelPlacement(BaseCartoSymModel):
     placement_type: str | None = Field(
         None, alias="type", description="Placement algorithm type"
     )
-    # Additional placement properties would go here
     priority: FlexibleNumber | None = Field(None, description="Label priority")
     min_spacing: FlexibleSize | None = Field(
         None, alias="minSpacing", description="Minimum spacing"
     )
     max_spacing: FlexibleSize | None = Field(
         None, alias="maxSpacing", description="Maximum spacing"
+    )
+    curves_with_line: bool | dict[str, Any] | None = Field(
+        None,
+        alias="curvesWithLine",
+        description="Whether a label follows the curves of its line (default true)",
+    )
+    alternate: bool | dict[str, Any] | None = Field(
+        None,
+        description="Whether labels alternate on both sides of a line (default false)",
     )
 
     validate_spacing_fields = field_validator(

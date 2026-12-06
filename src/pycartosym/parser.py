@@ -51,6 +51,8 @@ from .cql2.to_json import (
     convert_literal_value,
     convert_numeric_expression_value,
     convert_property_expression,
+    expression_to_json,
+    post_process_selector,
 )
 from .grammar.generated import (
     CartoSymCSSGrammar,
@@ -62,6 +64,21 @@ from .models import Style
 logger = logging.getLogger(__name__)
 
 _NULL_VALUE_RE = re.compile(r"null", re.IGNORECASE)
+
+
+def _boolean_value(text: str) -> Any:
+    """A boolean property value: ``true``/``false``, or a boolean expression."""
+    stripped = text.strip()
+    if stripped.lower() in ("true", "false"):
+        return stripped.lower() == "true"
+    try:
+        expr = ExpressionParser._parse_expression_text(stripped)
+        return post_process_selector(expression_to_json(expr))
+    except Exception:  # noqa: BLE001 - keep the source text rather than lose it
+        logger.warning("boolean expression parse failed: %r", stripped)
+        return stripped
+
+
 _EMPTY_OBJECT_RE = re.compile(r"\{\s*\}")
 _EMPTY_ELEMENTS_RE = re.compile(r"\{\s*elements\s*:\s*\[\s*\]\s*;?\s*\}")
 
@@ -1477,6 +1494,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                         if isinstance(value, str) and _IDENTIFIER_RE.match(value):
                             value = {"property": value}  # a bare name is a property
                         placement[numeric_key] = value
+                for flag_key in ("curvesWithLine", "alternate"):
+                    if flag_key in placement:
+                        placement[flag_key] = _boolean_value(placement[flag_key])
             for el in elements:  # Transform2D forbids the private _expr_ctx
                 if isinstance(el, dict):
                     _coerce_transform(el)
