@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
+### Added
+
+- SLD 1.0 reader: a `ColorMap` of type `values` or `intervals`, and a per-entry `opacity`, are now read (as conditional channels and an `opacityMap`); they raised before ([#308](https://github.com/maxcollombin/pycartosym/issues/308)).
+- CartoSym-CSS and CartoSym-JSON: a label `placement` accepts `curvesWithLine` and `alternate` (a boolean or a boolean expression), read and written; both were rejected ([#315](https://github.com/maxcollombin/pycartosym/issues/315)).
+
+### Changed
+
+- CartoSym-CSS and CartoSym-JSON: a resource has `url`, as in the specification, and `uri` is still read as `url`; `uri` was written. Write `url` from now on; files with `uri` need no change ([#321](https://github.com/maxcollombin/pycartosym/issues/321)).
+
+### Fixed
+
+- CartoSym-CSS to CS-JSON: a bare boolean selector in a chain (`[class = 'path'][marked]`) is kept; it was dropped without a warning ([#305](https://github.com/maxcollombin/pycartosym/issues/305)).
+- CartoSym-CSS and CartoSym-JSON: a variable can hold a whole stroke or fill (`@outline = { color: #232323; width: 0.2 m }`, `stroke: @outline`); the instance was written as text and the property using it dropped ([#307](https://github.com/maxcollombin/pycartosym/issues/307)).
+- CartoSym-CSS: a `colorMap` or `opacityMap` entry may carry its legend name as `{value, color, 'name'}`, read and written; the name was dropped on write and the entry garbled on read ([#310](https://github.com/maxcollombin/pycartosym/issues/310)).
+- CartoSym-JSON, CartoSym-CSS and SLD/SE: a style `metadata.id` is read and written (`.id` in CartoSym-CSS, `UserStyle` name in SLD/SE); it was rejected ([#318](https://github.com/maxcollombin/pycartosym/issues/318)).
+- CartoSym-CSS and CartoSym-JSON: a style `abstract` is read as `description`, and `.description` is written; `.abstract` was written, which the specification does not have ([#319](https://github.com/maxcollombin/pycartosym/issues/319)).
+- CartoSym-JSON: marker element updates are written as an array of `{index, value}`, as the schema now requires, and every update of a rule is kept; the lone object was written and later updates were dropped ([#320](https://github.com/maxcollombin/pycartosym/issues/320)).
+- SLD: the feature type named in `LayerFeatureConstraints` selects the data layer of a style whose `FeatureTypeStyle` names none; it was ignored ([#322](https://github.com/maxcollombin/pycartosym/issues/322)).
+
 ## [0.8.1] - 2026-11-29
 
 ### Fixed
@@ -333,7 +354,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - First release on PyPI: CartoSym-CSS ↔ CS-JSON conversion, SLD/SE and MapLibre codecs, CQL2 and the `cartosym` CLI.
 
-[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/maxcollombin/pycartosym/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/maxcollombin/pycartosym/compare/v0.6.7...v0.7.0
