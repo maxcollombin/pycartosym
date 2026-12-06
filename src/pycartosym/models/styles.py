@@ -23,20 +23,31 @@ class Metadata(BaseCartoSymModel, CommentMixin):
 
     id: str | None = Field(None, description="Style identifier")
     title: str | None = Field(None, description="Style title")
-    abstract: str | None = Field(
-        None,
-        description=(
-            "Not in the specification (title and description only); kept so that "
-            "a file with an abstract, which the specification examples used to "
-            "have, still converts"
-        ),
-    )
     description: str | None = Field(None, description="Style description")
     authors: list[str] | None = Field(None, description="List of authors")
     keywords: list[str] | None = Field(None, description="Keywords for the style")
     geo_data_classes: list[str] | None = Field(
         None, alias="geoDataClasses", description="Geographic data classes (URIs)"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _abstract_is_description(cls, data: Any) -> Any:
+        """Read the retired ``abstract`` as ``description``.
+
+        The specification has ``title`` and ``description`` only; the
+        examples used to carry an ``abstract``. When both are given, the
+        abstract follows the description on a new line.
+        """
+        if isinstance(data, dict) and "abstract" in data:
+            data = dict(data)
+            abstract = data.pop("abstract")
+            description = data.get("description")
+            if abstract is not None:
+                data["description"] = (
+                    abstract if description is None else f"{description}\n{abstract}"
+                )
+        return data
 
     @field_validator("keywords", mode="before")
     @classmethod
