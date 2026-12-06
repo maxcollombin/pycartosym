@@ -761,7 +761,7 @@ class TestReadImage:
         el = sym.marker.elements[0]
         assert el["type"] == "Image"
         assert el["image"] == {
-            "uri": "http://example.com/parkingIcon.png",
+            "url": "http://example.com/parkingIcon.png",
             "type": "image/png",
         }
         assert el["hotSpot"] == [{"pc": 50}, {"pc": 50}]
@@ -823,7 +823,7 @@ class TestReadPattern:
         sym = style.styling_rules[0].symbolizer
         pattern = sym.stroke.pattern
         assert pattern.type == "Image"
-        assert pattern.image == {"uri": "http://example.com/x.png", "type": "image/png"}
+        assert pattern.image == {"url": "http://example.com/x.png", "type": "image/png"}
         assert sym.stroke.color == [0, 0, 0]
 
     def test_stroke_graphic_fill_raises(self):
@@ -1136,11 +1136,11 @@ class TestExternalGraphicHref:
 
     def test_url_href_is_a_uri(self):
         assert self._image("https://example.com/x.png") == {
-            "uri": "https://example.com/x.png"
+            "url": "https://example.com/x.png"
         }
 
     def test_file_scheme_is_a_uri(self):
-        assert self._image("file:///tmp/x.png") == {"uri": "file:///tmp/x.png"}
+        assert self._image("file:///tmp/x.png") == {"url": "file:///tmp/x.png"}
 
     def test_windows_drive_letter_is_a_path(self):
         assert self._image("C:/img/x.png") == {"path": "C:/img/x.png"}

@@ -283,10 +283,10 @@ def _fill_pattern_icon_id(pattern: Any, ctx: str) -> Any:
             "mapping in this codec (only an Image graphic maps)"
         )
     image = _attr(pattern, "image")
-    icon_id = _attr(image, "id") or _attr(image, "uri") or _attr(image, "path")
+    icon_id = _attr(image, "id") or _attr(image, "url") or _attr(image, "path")
     if icon_id is None:
         raise NotImplementedError(
-            f"{ctx} Image without id/uri/path has no MapLibre fill-pattern mapping"
+            f"{ctx} Image without id/url/path has no MapLibre fill-pattern mapping"
         )
     return icon_id
 
@@ -732,10 +732,10 @@ def _icon_layer_layout_paint(image_el: Any) -> tuple[dict[str, Any], dict[str, A
                 f"Image.{attr} has no MapLibre mapping in this codec"
             )
     image = _attr(image_el, "image")
-    icon_id = _attr(image, "id") or _attr(image, "uri") or _attr(image, "path")
+    icon_id = _attr(image, "id") or _attr(image, "url") or _attr(image, "path")
     if icon_id is None:
         raise NotImplementedError(
-            "Image.image without id/uri/path has no MapLibre icon-image mapping"
+            "Image.image without id/url/path has no MapLibre icon-image mapping"
         )
     layout: dict[str, Any] = {"icon-image": _literal(icon_id, "Image.image")}
     paint: dict[str, Any] = {}

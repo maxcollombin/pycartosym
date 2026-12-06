@@ -984,7 +984,7 @@ class TestWriteImage:
                             {
                                 "type": "Image",
                                 "image": {
-                                    "uri": "http://example.com/x.png",
+                                    "url": "http://example.com/x.png",
                                     "type": "image/png",
                                 },
                             }
@@ -1009,7 +1009,7 @@ class TestWriteImage:
                         "elements": [
                             {
                                 "type": "Image",
-                                "image": {"uri": "http://example.com/x.png"},
+                                "image": {"url": "http://example.com/x.png"},
                                 "hotSpot": [{"pc": 50}, {"pc": 50}],
                             }
                         ]
@@ -1031,7 +1031,7 @@ class TestWriteImage:
                             "elements": [
                                 {
                                     "type": "Image",
-                                    "image": {"uri": "http://example.com/x.png"},
+                                    "image": {"url": "http://example.com/x.png"},
                                     "hotSpot": [{"px": 5}, {"px": 5}],
                                 }
                             ]
@@ -1063,7 +1063,7 @@ class TestWriteImage:
             _write(_rule_style(self._image_marker({"path": "tile"})))
 
     def test_image_with_only_id_raises(self):
-        with pytest.raises(NotImplementedError, match="uri or path"):
+        with pytest.raises(NotImplementedError, match="url or path"):
             _write(_rule_style(self._image_marker({"id": "42", "ext": ".png"})))
 
     def test_image_tint_always_raises(self):
@@ -1075,7 +1075,7 @@ class TestWriteImage:
                             "elements": [
                                 {
                                     "type": "Image",
-                                    "image": {"uri": "http://example.com/x.png"},
+                                    "image": {"url": "http://example.com/x.png"},
                                     "tint": "white",
                                 }
                             ]
@@ -1092,7 +1092,7 @@ class TestWriteImage:
                         "elements": [
                             {
                                 "type": "Image",
-                                "image": {"uri": "http://example.com/x.png"},
+                                "image": {"url": "http://example.com/x.png"},
                                 "position": {"x": 10, "y": 0},
                             }
                         ]
@@ -1114,7 +1114,7 @@ class TestWriteImage:
                         "elements": [
                             {
                                 "type": "Image",
-                                "image": {"uri": "http://example.com/x.png"},
+                                "image": {"url": "http://example.com/x.png"},
                                 "position": {"x": 10, "y": 0},
                             }
                         ]
@@ -1141,7 +1141,7 @@ class TestWriteImage:
         from pycartosym.codecs.sld._symbolizer import _g
         from pycartosym.models.symbolizers import ImageGraphic, Resource
 
-        image = ImageGraphic(image=Resource(uri="x"), black_tint="red")
+        image = ImageGraphic(image=Resource(url="x"), black_tint="red")
         assert _g(image, "blackTint") == "red"
         assert _g(image, "black_tint") == "red"
         assert _g(image, "nope", "default") == "default"
@@ -1161,7 +1161,7 @@ class TestWriteImage:
         from pycartosym.models.symbolizers import ImageGraphic, Resource
 
         image = ImageGraphic(
-            image=Resource(uri="http://example.com/x.png"),
+            image=Resource(url="http://example.com/x.png"),
             hot_spot=[{"pc": 50}, {"pc": 50}],
         )
         graphic = etree.Element(f"{{{NS['se']}}}Graphic")
@@ -1401,7 +1401,7 @@ class TestWritePattern:
                     "stroke": {
                         "pattern": {
                             "type": "Image",
-                            "image": {"uri": "http://example.com/x.png"},
+                            "image": {"url": "http://example.com/x.png"},
                         }
                     }
                 }

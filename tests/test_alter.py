@@ -158,7 +158,7 @@ class TestAlterFlag:
    {
       marker.elements[1]:
          Image {
-            image: {uri: 'http://example.com/icon'; path: 'icon.png';
+            image: {url: 'http://example.com/icon'; path: 'icon.png';
                     id: 'parking'; type: 'image/png'; ext: 'png'};
             hotSpot: 50 pc 50 pc; tint: white; blackTint: blue; alphaThreshold: 0.1;
          };
@@ -222,10 +222,10 @@ class TestArrayElementMember:
 R
 {
    marker: { elements: [ Dot { size: 4 px; color: blue },
-                         Image { image: { uri: 'a_N.svg' }; tint: green } ] };
+                         Image { image: { url: 'a_N.svg' }; tint: green } ] };
    [a = 2] { marker.elements[1].tint: purple; }
    [a = 3] { marker.elements[0].color: red; marker.elements[0].opacity: 0.5; }
-   [a = 4] { marker.elements[1].image.uri: 'a_NE.svg'; }
+   [a = 4] { marker.elements[1].image.url: 'a_NE.svg'; }
 }
 """
 
@@ -252,7 +252,7 @@ R
     def test_member_of_a_member_of_an_element(self):
         value = self._markers()[2]["elements"]["value"]
         assert value["type"] == "Image"
-        assert value["image"]["uri"] == "a_NE.svg"
+        assert value["image"]["url"] == "a_NE.svg"
         assert value["image"]["alter"] is True
 
     def test_element_that_is_not_a_graphic_warns(self, caplog):
