@@ -194,6 +194,8 @@ class Converter:
             if comment:
                 header_lines.extend(self._comment_lines(comment))
         if style.metadata:
+            if getattr(style.metadata, "id", None):
+                header_lines.append(f".id {quote_string(style.metadata.id)}")
             if getattr(style.metadata, "title", None):
                 header_lines.append(f".title {quote_string(style.metadata.title)}")
             if getattr(style.metadata, "abstract", None):

@@ -21,6 +21,7 @@ class Metadata(BaseCartoSymModel, CommentMixin):
     Based on the 'metadata' definition in the JSON schema.
     """
 
+    id: str | None = Field(None, description="Style identifier")
     title: str | None = Field(None, description="Style title")
     abstract: str | None = Field(
         None,
