@@ -152,9 +152,31 @@ class SldReader(CodecReader):
             raise NotImplementedError(
                 "sld:NamedLayer without sld:UserStyle is not supported"
             )
-        return self._parse_user_style(user_style)
+        return self._parse_user_style(user_style, self._layer_feature_type(named_layer))
 
-    def _parse_user_style(self, user_style: etree._Element) -> Style:
+    def _layer_feature_type(self, named_layer: etree._Element) -> str | None:
+        """The one feature type named by ``LayerFeatureConstraints``, if any."""
+        constraints = named_layer.find(f"{SLD}LayerFeatureConstraints")
+        if constraints is None:
+            return None
+        names = [
+            name_el.text
+            for constraint in constraints.findall(f"{SLD}FeatureTypeConstraint")
+            if (name_el := self.d.find(constraint, "FeatureTypeName")) is not None
+            and name_el.text
+        ]
+        if len(names) > 1:
+            logger.warning(
+                "SLD reader: LayerFeatureConstraints names %d feature types; "
+                "a style without a FeatureTypeName of its own is not tied to one",
+                len(names),
+            )
+            return None
+        return names[0] if names else None
+
+    def _parse_user_style(
+        self, user_style: etree._Element, layer_feature_type: str | None = None
+    ) -> Style:
         metadata: dict = {}
         name_el = self.d.find(user_style, "Name")
         if name_el is not None and name_el.text:
@@ -184,7 +206,9 @@ class SldReader(CodecReader):
             # Several styles are drawn one after the other: their order is the
             # viz.pass of their rules (a single style needs none).
             pass_number = index if len(styles) > 1 else None
-            styling_rules.extend(self._parse_feature_type_style(fts_el, pass_number))
+            styling_rules.extend(
+                self._parse_feature_type_style(fts_el, pass_number, layer_feature_type)
+            )
 
         style_dict: dict = {"stylingRules": styling_rules}
         if metadata:
@@ -193,12 +217,15 @@ class SldReader(CodecReader):
         return style
 
     def _parse_feature_type_style(
-        self, fts_el: etree._Element, pass_number: int | None = None
+        self,
+        fts_el: etree._Element,
+        pass_number: int | None = None,
+        layer_feature_type: str | None = None,
     ) -> list[dict]:
         ftn_el = self.d.find(fts_el, "FeatureTypeName")
         if ftn_el is None:
             ftn_el = self.d.find(fts_el, "CoverageName")
-        feature_type_name = ftn_el.text if ftn_el is not None else None
+        feature_type_name = ftn_el.text if ftn_el is not None else layer_feature_type
 
         rule_dicts: list[dict] = []
         parsed = [
