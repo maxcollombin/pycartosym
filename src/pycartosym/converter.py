@@ -787,6 +787,19 @@ class Converter:
         max_spacing = _get(placement, "max_spacing", "maxSpacing")
         if max_spacing is not None:
             parts.append(f"maxSpacing: {self._format_unit_value(max_spacing)}")
+        for css_key, attr in (
+            ("curvesWithLine", "curves_with_line"),
+            ("alternate", "alternate"),
+        ):
+            flag = _get(placement, attr, css_key)
+            if flag is not None:
+                if isinstance(flag, bool):
+                    text = str(flag).lower()
+                else:
+                    if hasattr(flag, "model_dump"):
+                        flag = flag.model_dump(by_alias=True, exclude_none=True)
+                    text = self._format_selector_expr(flag)
+                parts.append(f"{css_key}: {text}")
         if not parts:
             return None
         return "{" + "; ".join(parts) + "}"
