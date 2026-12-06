@@ -187,7 +187,7 @@ class Converter:
         lines = []
         # Add metadata + $include as CSCSS directives (same header block —
         # the grammar's own ``styleSheet: metadata* variableDef*
-        # stylingRuleList?`` puts .include alongside .title/.abstract/etc.,
+        # stylingRuleList?`` puts .include alongside .title/.description/etc.,
         # before any @variable declaration).
         header_lines = []
         for comment in (style.comment, style.metadata and style.metadata.comment):
@@ -198,10 +198,6 @@ class Converter:
                 header_lines.append(f".id {quote_string(style.metadata.id)}")
             if getattr(style.metadata, "title", None):
                 header_lines.append(f".title {quote_string(style.metadata.title)}")
-            if getattr(style.metadata, "abstract", None):
-                header_lines.append(
-                    f".abstract {quote_string(style.metadata.abstract)}"
-                )
             if getattr(style.metadata, "description", None):
                 header_lines.append(
                     f".description {quote_string(style.metadata.description)}"
@@ -1055,7 +1051,7 @@ class Converter:
         image = _get(el, "image")
         if image is not None:
             res_parts = []
-            for k in ("uri", "path", "id", "type", "ext", "sprite"):
+            for k in ("url", "path", "id", "type", "ext", "sprite"):
                 v = _get(image, k)
                 if isinstance(v, str):
                     res_parts.append(f"{k}: {quote_string(v)}")

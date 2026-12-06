@@ -64,7 +64,7 @@ def _strip_inline_comment(s: str) -> str:
 
 
 def _parse_resource_string(inner: str) -> dict:
-    """Parse ``uri: 'val'; path: 'val'; ...`` content into a resource dict.
+    """Parse ``url: 'val'; path: 'val'; ...`` content into a resource dict.
 
     Operates on the text inside ``{}`` and strips surrounding quotes from
     each value.
@@ -721,7 +721,7 @@ def _normalize_graphic_element(el: dict) -> None:
             _coerce_font_dict(el["font"])
 
     elif el_type == "Image":
-        # Convert image resource string "{uri: '...'; path: '...'; ...}" to a
+        # Convert image resource string "{url: '...'; path: '...'; ...}" to a
         # proper resource dict as required by the schema.
         if "image" in el and isinstance(el["image"], dict):
             resource = el["image"]
@@ -731,6 +731,8 @@ def _normalize_graphic_element(el: dict) -> None:
                     resource[rk] = rv.strip().lower() == "true"
                 elif isinstance(rv, str):
                     resource[rk] = _character_value(rv, res_ctx.get(rk))
+            if "uri" in resource:  # the former name of ``url``
+                resource.setdefault("url", resource.pop("uri"))
         if "image" in el and isinstance(el["image"], str):
             img_str = el["image"].strip()
             if img_str.startswith("{") and img_str.endswith("}"):
@@ -809,7 +811,7 @@ class AstToPydanticConverter:
                     "geoDataClass": "geoDataClasses",
                 }
                 _list_fields = {"keywords", "authors", "geoDataClasses"}
-                _multiline_fields = {"abstract", "description", "title"}
+                _multiline_fields = {"description", "title"}
                 for meta in ast_stylesheet.metadata:
                     if not (hasattr(meta, "key") and hasattr(meta, "value")):
                         continue

@@ -388,12 +388,22 @@ class UnitPoint(BaseCartoSymModel):
 class Resource(BaseCartoSymModel):
     """Resource reference (file, URL, etc.)."""
 
-    uri: str | None = Field(None, description="Resource URI")
+    url: str | None = Field(None, description="Resource URL")
     path: str | None = Field(None, description="File path")
     id: str | None = Field(None, description="Resource ID")
     type: str | None = Field(None, description="MIME type")
     ext: str | None = Field(None, description="File extension")
     sprite: str | None = Field(None, description="Icon atlas sprite id")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _uri_is_url(cls, data: Any) -> Any:
+        """Read the former ``uri`` property as ``url``."""
+        if isinstance(data, dict) and "uri" in data:
+            data = dict(data)
+            uri = data.pop("uri")
+            data.setdefault("url", uri)
+        return data
 
 
 class Font(BaseCartoSymModel, AlterMixin):

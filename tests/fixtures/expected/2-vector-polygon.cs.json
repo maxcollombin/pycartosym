@@ -242,7 +242,7 @@
                           "value": {
                             "type": "Image",
                             "image": {
-                              "uri": "http://example.com/parkingIcon",
+                              "url": "http://example.com/parkingIcon",
                               "path": "parkingIcon.png",
                               "id": "parking",
                               "type": "image/png",
@@ -284,7 +284,7 @@
                           "value": {
                             "type": "Image",
                             "image": {
-                              "uri": "http://example.com/park",
+                              "url": "http://example.com/park",
                               "path": "park.png",
                               "id": "park",
                               "type": "image/png",
@@ -326,7 +326,7 @@
                           "value": {
                             "type": "Image",
                             "image": {
-                              "uri": "http://example.com/commercial",
+                              "url": "http://example.com/commercial",
                               "path": "commercial.png",
                               "id": "commercial",
                               "type": "image/png",

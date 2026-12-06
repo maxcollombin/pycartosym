@@ -26,7 +26,7 @@ def test_boolean_literal_is_written_lower_case():
 
 def test_single_quote_is_doubled_in_selectors_and_metadata():
     csjson = {
-        "metadata": {"title": "t", "abstract": "it's here"},
+        "metadata": {"title": "t", "description": "it's here"},
         "stylingRules": [
             {
                 "selector": {"op": "=", "args": [{"property": "a"}, "it's"]},
@@ -35,19 +35,19 @@ def test_single_quote_is_doubled_in_selectors_and_metadata():
         ],
     }
     text = Converter().csjson_to_cscss(csjson)
-    assert ".abstract 'it''s here'" in text
+    assert ".description 'it''s here'" in text
     assert "[a = 'it''s']" in text
     back = Converter().cscss_to_csjson(text)
-    assert back["metadata"]["abstract"] == "it's here"
+    assert back["metadata"]["description"] == "it's here"
     assert back["stylingRules"][0]["selector"]["args"][1] == "it's"
 
 
 def test_metadata_escaped_quotes_and_continuation():
     read = Converter().cscss_to_csjson
     rule = "L { stroke: {color: red}; }"
-    assert read(f".abstract 'it\\'s'\n{rule}")["metadata"]["abstract"] == "it's"
-    assert read(f".abstract 'it''s'\n{rule}")["metadata"]["abstract"] == "it's"
-    assert read(f".abstract 'a'\n   'b'\n{rule}")["metadata"]["abstract"] == "a b"
+    assert read(f".abstract 'it\\'s'\n{rule}")["metadata"]["description"] == "it's"
+    assert read(f".abstract 'it''s'\n{rule}")["metadata"]["description"] == "it's"
+    assert read(f".abstract 'a'\n   'b'\n{rule}")["metadata"]["description"] == "a b"
 
 
 def _filter(cscss: str) -> etree._Element:

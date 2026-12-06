@@ -72,28 +72,28 @@ def test_font_opacity_expression_is_written_back_as_cscss():
 def test_resource_uri_expression_is_kept():
     sym = _symbolizer(
         "P { marker: { elements: [ Image { image: {"
-        " uri: concatenate('symbols/', kind, '.svg'); type: 'image/svg+xml' } },"
-        " Image { image: { uri: kind } }, Image { image: { uri: 'kind' } } ] }; }"
+        " url: concatenate('symbols/', kind, '.svg'); type: 'image/svg+xml' } },"
+        " Image { image: { url: kind } }, Image { image: { url: 'kind' } } ] }; }"
     )
     images = [el["image"] for el in sym["marker"]["elements"]]
     assert images[0] == {
-        "uri": {
+        "url": {
             "op": "concatenate",
             "args": ["symbols/", {"property": "kind"}, ".svg"],
         },
         "type": "image/svg+xml",
     }
-    assert images[1] == {"uri": {"property": "kind"}}
-    assert images[2] == {"uri": "kind"}
+    assert images[1] == {"url": {"property": "kind"}}
+    assert images[2] == {"url": "kind"}
 
 
 def test_resource_uri_expression_is_written_back_as_cscss():
     from pycartosym import Converter
 
     converter = Converter()
-    cscss = "P { marker: { elements: [ Image { image: { uri: kind } } ] }; }"
+    cscss = "P { marker: { elements: [ Image { image: { url: kind } } ] }; }"
     written = converter.csjson_to_cscss(converter.cscss_to_csjson(cscss))
-    assert "image: {uri: kind}" in written
+    assert "image: {url: kind}" in written
 
 
 def test_sld_writer_refuses_a_resource_uri_expression():
@@ -101,7 +101,7 @@ def test_sld_writer_refuses_a_resource_uri_expression():
 
     from pycartosym import get_codec
 
-    cscss = "P { marker: { elements: [ Image { image: { uri: kind } } ] }; }"
+    cscss = "P { marker: { elements: [ Image { image: { url: kind } } ] }; }"
     style = CartoSymParser().parse_string_to_pydantic(cscss)
     with pytest.raises(NotImplementedError, match="expression"):
         get_codec("sld").write(style)
