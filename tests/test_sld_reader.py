@@ -1144,3 +1144,46 @@ class TestExternalGraphicHref:
 
     def test_windows_drive_letter_is_a_path(self):
         assert self._image("C:/img/x.png") == {"path": "C:/img/x.png"}
+
+
+class TestReadLayerFeatureConstraints:
+    @staticmethod
+    def _sld(constraints: str, fts_name: str = "") -> str:
+        return (
+            '<StyledLayerDescriptor version="1.1.0" '
+            'xmlns="http://www.opengis.net/sld" '
+            'xmlns:se="http://www.opengis.net/se">'
+            f"<NamedLayer><se:Name>L</se:Name>{constraints}<UserStyle>"
+            f"<se:FeatureTypeStyle>{fts_name}<se:Rule>"
+            '<se:PolygonSymbolizer><se:Fill><se:SvgParameter name="fill">'
+            "#ff0000</se:SvgParameter></se:Fill></se:PolygonSymbolizer>"
+            "</se:Rule></se:FeatureTypeStyle></UserStyle></NamedLayer>"
+            "</StyledLayerDescriptor>"
+        )
+
+    _ONE = (
+        "<LayerFeatureConstraints><FeatureTypeConstraint>"
+        "<se:FeatureTypeName>Buildings</se:FeatureTypeName>"
+        "</FeatureTypeConstraint></LayerFeatureConstraints>"
+    )
+
+    def test_feature_type_of_the_constraint_selects_the_data_layer(self):
+        selector = SldReader().read(self._sld(self._ONE)).styling_rules[0].selector
+        assert selector == {
+            "op": "=",
+            "args": [{"sysId": "dataLayer.id"}, "Buildings"],
+        }
+
+    def test_feature_type_style_name_wins_over_the_constraint(self):
+        sld = self._sld(self._ONE, "<se:FeatureTypeName>Roads</se:FeatureTypeName>")
+        selector = SldReader().read(sld).styling_rules[0].selector
+        assert selector["args"][1] == "Roads"
+
+    def test_several_constraints_tie_the_style_to_no_feature_type(self, caplog):
+        two = self._ONE.replace(
+            "</LayerFeatureConstraints>",
+            "<FeatureTypeConstraint><se:FeatureTypeName>Roads</se:FeatureTypeName>"
+            "</FeatureTypeConstraint></LayerFeatureConstraints>",
+        )
+        assert SldReader().read(self._sld(two)).styling_rules[0].selector is None
+        assert "2 feature types" in caplog.text
