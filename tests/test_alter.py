@@ -158,7 +158,7 @@ class TestAlterFlag:
    {
       marker.elements[1]:
          Image {
-            image: {uri: 'http://example.com/icon'; path: 'icon.png';
+            image: {url: 'http://example.com/icon'; path: 'icon.png';
                     id: 'parking'; type: 'image/png'; ext: 'png'};
             hotSpot: 50 pc 50 pc; tint: white; blackTint: blue; alphaThreshold: 0.1;
          };
@@ -222,10 +222,10 @@ class TestArrayElementMember:
 R
 {
    marker: { elements: [ Dot { size: 4 px; color: blue },
-                         Image { image: { uri: 'a_N.svg' }; tint: green } ] };
+                         Image { image: { url: 'a_N.svg' }; tint: green } ] };
    [a = 2] { marker.elements[1].tint: purple; }
    [a = 3] { marker.elements[0].color: red; marker.elements[0].opacity: 0.5; }
-   [a = 4] { marker.elements[1].image.uri: 'a_NE.svg'; }
+   [a = 4] { marker.elements[1].image.url: 'a_NE.svg'; }
 }
 """
 
@@ -237,22 +237,26 @@ R
     def test_member_of_an_element(self):
         assert self._markers()[0] == {
             "alter": True,
-            "elements": {
-                "index": 1,
-                "value": {"type": "Image", "alter": True, "tint": "purple"},
-            },
+            "elements": [
+                {
+                    "index": 1,
+                    "value": {"type": "Image", "alter": True, "tint": "purple"},
+                }
+            ],
         }
 
     def test_several_members_of_the_same_element(self):
-        assert self._markers()[1]["elements"] == {
-            "index": 0,
-            "value": {"type": "Dot", "alter": True, "color": "red", "opacity": 0.5},
-        }
+        assert self._markers()[1]["elements"] == [
+            {
+                "index": 0,
+                "value": {"type": "Dot", "alter": True, "color": "red", "opacity": 0.5},
+            }
+        ]
 
     def test_member_of_a_member_of_an_element(self):
-        value = self._markers()[2]["elements"]["value"]
+        value = self._markers()[2]["elements"][0]["value"]
         assert value["type"] == "Image"
-        assert value["image"]["uri"] == "a_NE.svg"
+        assert value["image"]["url"] == "a_NE.svg"
         assert value["image"]["alter"] is True
 
     def test_element_that_is_not_a_graphic_warns(self, caplog):
@@ -318,7 +322,7 @@ class TestMarkerAndLabelElementsMember:
 
 
 class TestIndexedUpdatesThatCannotBeWritten:
-    """An indexed marker update that CS-JSON cannot hold is reported."""
+    """An indexed marker update that cannot be written is reported."""
 
     def _warnings(self, caplog, cscss):
         import logging
@@ -327,14 +331,19 @@ class TestIndexedUpdatesThatCannotBeWritten:
             CartoSymParser().parse_string_to_pydantic(cscss)
         return [r.message for r in caplog.records]
 
-    def test_second_update_in_the_same_rule(self, caplog):
-        messages = self._warnings(
-            caplog,
+    def test_second_update_in_the_same_rule_is_kept(self):
+        style = CartoSymParser().parse_string_to_pydantic(
             "R { marker: { elements: [ Dot { color: blue }, Dot { color: green } ] };"
             " [a = 1] { marker.elements[0].color: red;"
-            " marker.elements[1].color: red; } }",
+            " marker.elements[1].color: red; } }"
         )
-        assert any("marker.elements[1]" in m for m in messages)
+        marker = style.to_dict()["stylingRules"][0]["nestedRules"][0]["symbolizer"][
+            "marker"
+        ]
+        assert marker["elements"] == [
+            {"index": 0, "value": {"type": "Dot", "alter": True, "color": "red"}},
+            {"index": 1, "value": {"type": "Dot", "alter": True, "color": "red"}},
+        ]
 
     def test_update_next_to_a_whole_marker(self, caplog):
         messages = self._warnings(

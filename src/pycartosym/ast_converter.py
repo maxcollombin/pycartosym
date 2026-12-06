@@ -29,6 +29,7 @@ from .models import (
     StylingRule,
     Symbolizer,
 )
+from .models.symbolizers import indexed_element_updates
 from .models.types import WebColorName, json_unit
 from .models.value_expressions import VariableRef
 
@@ -63,7 +64,7 @@ def _strip_inline_comment(s: str) -> str:
 
 
 def _parse_resource_string(inner: str) -> dict:
-    """Parse ``uri: 'val'; path: 'val'; ...`` content into a resource dict.
+    """Parse ``url: 'val'; path: 'val'; ...`` content into a resource dict.
 
     Operates on the text inside ``{}`` and strips surrounding quotes from
     each value.
@@ -720,7 +721,7 @@ def _normalize_graphic_element(el: dict) -> None:
             _coerce_font_dict(el["font"])
 
     elif el_type == "Image":
-        # Convert image resource string "{uri: '...'; path: '...'; ...}" to a
+        # Convert image resource string "{url: '...'; path: '...'; ...}" to a
         # proper resource dict as required by the schema.
         if "image" in el and isinstance(el["image"], dict):
             resource = el["image"]
@@ -730,6 +731,8 @@ def _normalize_graphic_element(el: dict) -> None:
                     resource[rk] = rv.strip().lower() == "true"
                 elif isinstance(rv, str):
                     resource[rk] = _character_value(rv, res_ctx.get(rk))
+            if "uri" in resource:  # the former name of ``url``
+                resource.setdefault("url", resource.pop("uri"))
         if "image" in el and isinstance(el["image"], str):
             img_str = el["image"].strip()
             if img_str.startswith("{") and img_str.endswith("}"):
@@ -808,7 +811,7 @@ class AstToPydanticConverter:
                     "geoDataClass": "geoDataClasses",
                 }
                 _list_fields = {"keywords", "authors", "geoDataClasses"}
-                _multiline_fields = {"abstract", "description", "title"}
+                _multiline_fields = {"description", "title"}
                 for meta in ast_stylesheet.metadata:
                     if not (hasattr(meta, "key") and hasattr(meta, "value")):
                         continue
@@ -1246,36 +1249,34 @@ class AstToPydanticConverter:
             # Elements — either a list of graphics or an indexed override {index, value}
             if hasattr(ast_marker, "elements") and ast_marker.elements is not None:
                 elements = ast_marker.elements
-                if (
-                    isinstance(elements, dict)
-                    and "index" in elements
-                    and "value" in elements
-                ):
-                    # Indexed override: keep the {index, value} form
-                    val = elements["value"]
-                    if hasattr(val, "model_dump"):
-                        el_dict = val.model_dump(exclude_none=True)
-                    elif hasattr(val, "items"):
-                        el_dict = dict(val)
-                    else:
-                        el_dict = val
-                    # Marker.elements is typed Any (see models/symbolizers.py),
-                    # so Pydantic never auto-validates `position` here — convert
-                    # it to a real UnitPoint explicitly.
-                    _read_position_text(el_dict)
-                    if isinstance(el_dict, dict) and isinstance(
-                        el_dict.get("position"), (str, dict)
-                    ):
-                        from .models.symbolizers import UnitPoint as ModelUnitPoint
+                updates = indexed_element_updates(elements)
+                if updates is not None:
+                    # Indexed updates: written as an array of {index, value}
+                    marker_data["elements"] = []
+                    for update in updates:
+                        val = update["value"]
+                        if hasattr(val, "model_dump"):
+                            el_dict = val.model_dump(exclude_none=True)
+                        elif hasattr(val, "items"):
+                            el_dict = dict(val)
+                        else:
+                            el_dict = val
+                        # Marker.elements is typed Any (see models/symbolizers.py),
+                        # so Pydantic never auto-validates `position` here —
+                        # convert it to a real UnitPoint explicitly.
+                        _read_position_text(el_dict)
+                        if isinstance(el_dict, dict) and isinstance(
+                            el_dict.get("position"), (str, dict)
+                        ):
+                            from .models.symbolizers import UnitPoint as ModelUnitPoint
 
-                        el_dict["position"] = ModelUnitPoint.model_validate(
-                            el_dict["position"]
+                            el_dict["position"] = ModelUnitPoint.model_validate(
+                                el_dict["position"]
+                            )
+                        _normalize_graphic_element(el_dict)
+                        marker_data["elements"].append(
+                            {"index": update["index"], "value": el_dict}
                         )
-                    _normalize_graphic_element(el_dict)
-                    marker_data["elements"] = {
-                        "index": elements["index"],
-                        "value": el_dict,
-                    }
                 else:
                     converted_elements = []
                     for el in (elements if isinstance(elements, list) else [elements]):

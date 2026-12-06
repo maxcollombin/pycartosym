@@ -236,30 +236,32 @@
                   "symbolizer": {
                     "marker": {
                       "alter": true,
-                      "elements": {
-                        "index": 1,
-                        "value": {
-                          "type": "Image",
-                          "image": {
-                            "uri": "http://example.com/parkingIcon",
-                            "path": "parkingIcon.png",
-                            "id": "parking",
-                            "type": "image/png",
-                            "ext": "png"
-                          },
-                          "hotSpot": [
-                            {
-                              "pc": 50
+                      "elements": [
+                        {
+                          "index": 1,
+                          "value": {
+                            "type": "Image",
+                            "image": {
+                              "url": "http://example.com/parkingIcon",
+                              "path": "parkingIcon.png",
+                              "id": "parking",
+                              "type": "image/png",
+                              "ext": "png"
                             },
-                            {
-                              "pc": 50
-                            }
-                          ],
-                          "tint": "white",
-                          "blackTint": "blue",
-                          "alphaThreshold": 0.1
+                            "hotSpot": [
+                              {
+                                "pc": 50
+                              },
+                              {
+                                "pc": 50
+                              }
+                            ],
+                            "tint": "white",
+                            "blackTint": "blue",
+                            "alphaThreshold": 0.1
+                          }
                         }
-                      }
+                      ]
                     }
                   }
                 },
@@ -276,30 +278,32 @@
                   "symbolizer": {
                     "marker": {
                       "alter": true,
-                      "elements": {
-                        "index": 1,
-                        "value": {
-                          "type": "Image",
-                          "image": {
-                            "uri": "http://example.com/park",
-                            "path": "park.png",
-                            "id": "park",
-                            "type": "image/png",
-                            "ext": "png"
-                          },
-                          "hotSpot": [
-                            {
-                              "pc": 50
+                      "elements": [
+                        {
+                          "index": 1,
+                          "value": {
+                            "type": "Image",
+                            "image": {
+                              "url": "http://example.com/park",
+                              "path": "park.png",
+                              "id": "park",
+                              "type": "image/png",
+                              "ext": "png"
                             },
-                            {
-                              "pc": 50
-                            }
-                          ],
-                          "tint": "white",
-                          "blackTint": "blue",
-                          "alphaThreshold": 0.1
+                            "hotSpot": [
+                              {
+                                "pc": 50
+                              },
+                              {
+                                "pc": 50
+                              }
+                            ],
+                            "tint": "white",
+                            "blackTint": "blue",
+                            "alphaThreshold": 0.1
+                          }
                         }
-                      }
+                      ]
                     }
                   }
                 },
@@ -316,30 +320,32 @@
                   "symbolizer": {
                     "marker": {
                       "alter": true,
-                      "elements": {
-                        "index": 1,
-                        "value": {
-                          "type": "Image",
-                          "image": {
-                            "uri": "http://example.com/commercial",
-                            "path": "commercial.png",
-                            "id": "commercial",
-                            "type": "image/png",
-                            "ext": "png"
-                          },
-                          "hotSpot": [
-                            {
-                              "pc": 50
+                      "elements": [
+                        {
+                          "index": 1,
+                          "value": {
+                            "type": "Image",
+                            "image": {
+                              "url": "http://example.com/commercial",
+                              "path": "commercial.png",
+                              "id": "commercial",
+                              "type": "image/png",
+                              "ext": "png"
                             },
-                            {
-                              "pc": 50
-                            }
-                          ],
-                          "tint": "white",
-                          "blackTint": "blue",
-                          "alphaThreshold": 0.1
+                            "hotSpot": [
+                              {
+                                "pc": 50
+                              },
+                              {
+                                "pc": 50
+                              }
+                            ],
+                            "tint": "white",
+                            "blackTint": "blue",
+                            "alphaThreshold": 0.1
+                          }
                         }
-                      }
+                      ]
                     }
                   }
                 }

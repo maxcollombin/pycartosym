@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from .cql2.to_json import split_on_comparison_operator
 from .cql2.to_text import quote_string
 from .models import Style
-from .models.symbolizers import Fill, Stroke
+from .models.symbolizers import Fill, Stroke, indexed_element_updates
 from .models.types import UnitType, WebColorName, cscss_unit, json_unit
 from .models.value_expressions import VariableRef
 from .parser import CartoSymParser
@@ -187,7 +187,7 @@ class Converter:
         lines = []
         # Add metadata + $include as CSCSS directives (same header block —
         # the grammar's own ``styleSheet: metadata* variableDef*
-        # stylingRuleList?`` puts .include alongside .title/.abstract/etc.,
+        # stylingRuleList?`` puts .include alongside .title/.description/etc.,
         # before any @variable declaration).
         header_lines = []
         for comment in (style.comment, style.metadata and style.metadata.comment):
@@ -198,10 +198,6 @@ class Converter:
                 header_lines.append(f".id {quote_string(style.metadata.id)}")
             if getattr(style.metadata, "title", None):
                 header_lines.append(f".title {quote_string(style.metadata.title)}")
-            if getattr(style.metadata, "abstract", None):
-                header_lines.append(
-                    f".abstract {quote_string(style.metadata.abstract)}"
-                )
             if getattr(style.metadata, "description", None):
                 header_lines.append(
                     f".description {quote_string(style.metadata.description)}"
@@ -692,11 +688,25 @@ class Converter:
             return lines
 
         # ── Indexed override: marker.elements[N]: Type { ... } ────────────────
-        if isinstance(elements, dict) and "index" in elements and "value" in elements:
-            idx = elements["index"]
-            el = elements["value"]
-            lines.append(f"  marker.elements[{idx}]:")
-            lines.append(f"     {self._graphic_element_to_css_block(el, indent=15)};")
+        updates = indexed_element_updates(elements)
+        if updates is not None:
+            for update in updates:
+                value = update["value"]
+                index = update["index"]
+                if (
+                    isinstance(value, dict)
+                    and value.get("alter") is True
+                    and not value.get("type")
+                ):
+                    # No type to write: change the members of the element one by
+                    # one, which is how CartoSym-CSS reads an update without type.
+                    for member in self._graphic_prop_lines(value, indent=2):
+                        if member != "alter: true":
+                            lines.append(f"  marker.elements[{index}].{member};")
+                    continue
+                lines.append(f"  marker.elements[{index}]:")
+                block = self._graphic_element_to_css_block(value, indent=15)
+                lines.append(f"     {block};")
             return lines
 
         # ── Normal list: marker: { elements: [ ... ] } ───────────────────────
@@ -804,14 +814,12 @@ class Converter:
             return None
         return "{" + "; ".join(parts) + "}"
 
-    def _graphic_element_to_css_block(self, el, indent: int = 0) -> str:
-        """Render a single graphic element as a CSS block, e.g. ``Dot { ... }``."""
+    def _graphic_prop_lines(self, el, indent: int = 0) -> list[str]:
+        """The ``name: value`` lines of a graphic element, ``alter`` included."""
 
         def _get(o, k):
             return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
 
-        el_type = _get(el, "type") or "Graphic"
-        pad = " " * indent
         inner_pad = " " * (indent + 3)
 
         prop_lines = []
@@ -1043,7 +1051,7 @@ class Converter:
         image = _get(el, "image")
         if image is not None:
             res_parts = []
-            for k in ("uri", "path", "id", "type", "ext", "sprite"):
+            for k in ("url", "path", "id", "type", "ext", "sprite"):
                 v = _get(image, k)
                 if isinstance(v, str):
                     res_parts.append(f"{k}: {quote_string(v)}")
@@ -1107,6 +1115,19 @@ class Converter:
         font_has_own_opacity = isinstance(font, dict) and "opacity" in font
         if opacity is not None and not font_has_own_opacity:
             prop_lines.append(f"opacity: {self._format_value(opacity)}")
+
+        return prop_lines
+
+    def _graphic_element_to_css_block(self, el, indent: int = 0) -> str:
+        """Render a single graphic element as a CSS block, e.g. ``Dot { ... }``."""
+
+        def _get(o, k):
+            return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
+
+        el_type = _get(el, "type") or "Graphic"
+        pad = " " * indent
+        inner_pad = " " * (indent + 3)
+        prop_lines = self._graphic_prop_lines(el, indent)
 
         body = (";\n" + inner_pad).join(prop_lines)
         if prop_lines:

@@ -186,6 +186,7 @@ from urllib.parse import urlparse
 from lxml import etree
 
 from ...models.base import BaseCartoSymModel
+from ...models.symbolizers import indexed_element_updates
 from ...models.types import UnitType, UnitValue
 from ...models.value_expressions import (
     ArithmeticExpression,
@@ -525,7 +526,7 @@ def _graphic_elements_to_symbolizers(
 ) -> list[etree._Element]:
     if elements is None:
         return []
-    if isinstance(elements, dict) and "index" in elements and "value" in elements:
+    if indexed_element_updates(elements) is not None:
         raise NotImplementedError(
             "Indexed marker/label element overrides ({index, value}) are "
             "not supported by this codec — the rule's element list must "
@@ -1474,18 +1475,18 @@ def _build_graphic_content(
         resource = _g(element, "image")
         if resource is None:
             raise NotImplementedError("ImageGraphic.image (Resource) is required")
-        # Resource.uri and Resource.path both map to xlink:href (a relative
+        # Resource.url and Resource.path both map to xlink:href (a relative
         # path is a valid href, as in the Annex B example); id/ext/sprite
         # address a database table or sprite sheet and have no SE equivalent.
-        href = _g(resource, "uri") or _g(resource, "path")
+        href = _g(resource, "url") or _g(resource, "path")
         if href is None:
             raise NotImplementedError(
-                "Resource without uri or path (id/ext/sprite only) has no "
+                "Resource without url or path (id/ext/sprite only) has no "
                 "SLD/SE mapping — se:OnlineResource needs an xlink:href"
             )
         if not isinstance(href, str):
             raise NotImplementedError(
-                f"Resource uri/path given by an expression ({href!r}) has no "
+                f"Resource url/path given by an expression ({href!r}) has no "
                 "SLD/SE mapping — se:OnlineResource's xlink:href is a fixed URI"
             )
         mime_type = _g(resource, "type") or mimetypes.guess_type(href)[0]
@@ -3012,7 +3013,7 @@ def _resource_from_href(href: str) -> dict:
     """Map an ``xlink:href`` to a Resource: a URL (scheme) or a local path."""
     # A one-letter "scheme" is a Windows drive letter, not a URL scheme.
     if len(urlparse(href).scheme) > 1:
-        return {"uri": href}
+        return {"url": href}
     return {"path": href}
 
 

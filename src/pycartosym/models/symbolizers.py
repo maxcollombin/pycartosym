@@ -264,6 +264,23 @@ class Stroke(BaseCartoSymModel, AlterMixin):
         return v
 
 
+def indexed_element_updates(elements: Any) -> list[dict[str, Any]] | None:
+    """The ``{index, value}`` updates held by *elements*, or ``None`` if none.
+
+    CartoSym-JSON writes the updates as an array; the lone object form is
+    still read.
+    """
+    if isinstance(elements, dict) and "index" in elements and "value" in elements:
+        return [elements]
+    if (
+        isinstance(elements, list)
+        and elements
+        and all(isinstance(e, dict) and "index" in e and "value" in e for e in elements)
+    ):
+        return elements
+    return None
+
+
 class Marker(BaseCartoSymModel):
     """Marker symbolizer for points.
 
@@ -277,16 +294,18 @@ class Marker(BaseCartoSymModel):
     elements: Any | None = Field(
         None,
         description=(
-            "Graphic elements in marker (list) or indexed override " "{index, value}"
+            "Graphic elements in marker (list), or a list of indexed updates "
+            "{index, value}"
         ),
     )
 
     @field_validator("elements", mode="before")
     def ensure_elements_list(cls, v):
         """Normalise ``elements`` to a list, preserving an indexed override dict."""
-        # Preserve indexed override form {"index": N, "value": graphic} as-is
+        # An indexed update {"index": N, "value": graphic} is kept; the lone
+        # object is read as a one-entry array, the form CartoSym-JSON has.
         if isinstance(v, dict) and "index" in v and "value" in v:
-            return v
+            return [v]
         # Accept dicts like {"value": ...} without index and convert to list
         if isinstance(v, dict) and "value" in v:
             return [v["value"]]
@@ -369,12 +388,22 @@ class UnitPoint(BaseCartoSymModel):
 class Resource(BaseCartoSymModel):
     """Resource reference (file, URL, etc.)."""
 
-    uri: str | None = Field(None, description="Resource URI")
+    url: str | None = Field(None, description="Resource URL")
     path: str | None = Field(None, description="File path")
     id: str | None = Field(None, description="Resource ID")
     type: str | None = Field(None, description="MIME type")
     ext: str | None = Field(None, description="File extension")
     sprite: str | None = Field(None, description="Icon atlas sprite id")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _uri_is_url(cls, data: Any) -> Any:
+        """Read the former ``uri`` property as ``url``."""
+        if isinstance(data, dict) and "uri" in data:
+            data = dict(data)
+            uri = data.pop("uri")
+            data.setdefault("url", uri)
+        return data
 
 
 class Font(BaseCartoSymModel, AlterMixin):
