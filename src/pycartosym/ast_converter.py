@@ -810,7 +810,7 @@ class AstToPydanticConverter:
                     "geoDataClass": "geoDataClasses",
                 }
                 _list_fields = {"keywords", "authors", "geoDataClasses"}
-                _multiline_fields = {"abstract", "description", "title"}
+                _multiline_fields = {"description", "title"}
                 for meta in ast_stylesheet.metadata:
                     if not (hasattr(meta, "key") and hasattr(meta, "value")):
                         continue

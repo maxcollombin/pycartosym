@@ -97,13 +97,7 @@ class SldWriter(CodecWriter):
                     raise NotImplementedError(
                         f"Style.metadata.{field} has no SLD/SE mapping in this codec"
                     )
-            if metadata.description and metadata.abstract:
-                raise NotImplementedError(
-                    "Style.metadata.abstract and description are both set: "
-                    "SLD/SE has a single Abstract, and the specification has no "
-                    "abstract, only a description"
-                )
-            abstract = metadata.description or metadata.abstract
+            abstract = metadata.description
             if metadata.title or abstract:
                 # SE 1.1.0 wraps Title/Abstract in se:Description; SLD 1.0.0
                 # puts them directly under UserStyle.

@@ -426,7 +426,7 @@ class TestMetadataParsing:
     def setup_method(self):
         self.converter = Converter()
 
-    def test_title_and_abstract(self):
+    def test_title_and_legacy_abstract(self):
         cscss = (
             ".title 'My Style'\n.abstract 'A description'\n"
             "[Base]\n{ visibility: true; }"
@@ -434,7 +434,8 @@ class TestMetadataParsing:
         result = self.converter.cscss_to_csjson(cscss)
         meta = result.get("metadata", {})
         assert meta.get("title") == "My Style"
-        assert meta.get("abstract") == "A description"
+        assert meta.get("description") == "A description"
+        assert "abstract" not in meta
 
     def test_metadata_from_example3(self):
         result = self.converter.cscss_to_csjson(EXAMPLES_DIR / "3-vector-line.cscss")
