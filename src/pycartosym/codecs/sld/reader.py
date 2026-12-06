@@ -156,6 +156,9 @@ class SldReader(CodecReader):
 
     def _parse_user_style(self, user_style: etree._Element) -> Style:
         metadata: dict = {}
+        name_el = self.d.find(user_style, "Name")
+        if name_el is not None and name_el.text:
+            metadata["id"] = name_el.text
         # SE 1.1.0 wraps Title/Abstract in se:Description; SLD 1.0.0 puts
         # them directly under UserStyle.
         if self.d.description_element:

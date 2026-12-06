@@ -90,6 +90,8 @@ class SldWriter(CodecWriter):
 
         metadata = style.metadata
         if metadata is not None:
+            if metadata.id:
+                self.d.el("Name", parent=user_style, text=metadata.id)
             for field in ("authors", "keywords", "geo_data_classes"):
                 if getattr(metadata, field, None):
                     raise NotImplementedError(
