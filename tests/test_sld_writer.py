@@ -750,14 +750,14 @@ class TestWriteStyleDescription:
         )
         assert root.find(".//se:Description/se:Abstract", NS).text == "Old text"
 
-    def test_abstract_and_description_together_are_refused(self):
-        with pytest.raises(NotImplementedError, match="abstract"):
-            _write(
-                {
-                    "metadata": {"abstract": "a", "description": "d"},
-                    "stylingRules": [self.RULE],
-                }
-            )
+    def test_abstract_and_description_together_are_joined(self):
+        root = _write(
+            {
+                "metadata": {"abstract": "a", "description": "d"},
+                "stylingRules": [self.RULE],
+            }
+        )
+        assert root.find(".//se:Description/se:Abstract", NS).text == "d\na"
 
 
 class TestWriteRuleTitleAbstract:
