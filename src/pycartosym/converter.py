@@ -1039,7 +1039,7 @@ class Converter:
         image = _get(el, "image")
         if image is not None:
             res_parts = []
-            for k in ("uri", "path", "id", "type", "ext", "sprite"):
+            for k in ("url", "path", "id", "type", "ext", "sprite"):
                 v = _get(image, k)
                 if isinstance(v, str):
                     res_parts.append(f"{k}: {quote_string(v)}")

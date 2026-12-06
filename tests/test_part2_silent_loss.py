@@ -97,7 +97,7 @@ class TestNestedGraphics:
 
 class TestImageOutline:
     CSCSS = (
-        "L { marker: { elements: [ Image { image: { uri: 'a.svg' }; "
+        "L { marker: { elements: [ Image { image: { url: 'a.svg' }; "
         "outline: { size: 2; color: black } } ] }; }"
     )
 

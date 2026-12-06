@@ -128,7 +128,7 @@ class TestMarkerAntlrExtraction:
    marker: { elements: [
       Image {
          image: {
-            uri: 'http://example.com/icon';
+            url: 'http://example.com/icon';
             path: 'icon.png';
             type: 'image/png';
          };
@@ -151,7 +151,7 @@ class TestMarkerAntlrExtraction:
         # Image should be a nested dict
         image = el["image"]
         assert isinstance(image, dict), f"image should be dict, got {type(image)}"
-        assert image["uri"] == "http://example.com/icon"
+        assert image["url"] == "http://example.com/icon"
         assert image["path"] == "icon.png"
         assert image["type"] == "image/png"
 

@@ -1322,7 +1322,7 @@ class TestLabelPlacementSpacing:
 
 
 class TestResourceSprite:
-    """``resource.sprite`` (icon atlas id) round-trips alongside uri/path/etc."""
+    """``resource.sprite`` (icon atlas id) round-trips alongside url/path/etc."""
 
     def setup_method(self):
         self.converter = Converter()
@@ -1330,7 +1330,7 @@ class TestResourceSprite:
     _CSCSS = (
         "Amenities {\n"
         "  marker: { elements: [\n"
-        "    Image { image: { uri: 'icons.png'; sprite: 'pin-15' } }\n"
+        "    Image { image: { url: 'icons.png'; sprite: 'pin-15' } }\n"
         "  ]};\n"
         "}\n"
     )
@@ -1338,7 +1338,7 @@ class TestResourceSprite:
     def test_sprite_parses(self):
         result = self.converter.cscss_to_csjson(self._CSCSS)
         el = result["stylingRules"][0]["symbolizer"]["marker"]["elements"][0]
-        assert el["image"] == {"uri": "icons.png", "sprite": "pin-15"}
+        assert el["image"] == {"url": "icons.png", "sprite": "pin-15"}
 
     def test_sprite_round_trips_through_csjson(self):
         json1 = self.converter.cscss_to_csjson(self._CSCSS)
