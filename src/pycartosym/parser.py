@@ -1245,25 +1245,18 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 )
             self._pending_marker_element_assignments = {}
         elif pending:
-            # CS-JSON has one {index, value} object per marker: the first
-            # indexed update is kept, the others are reported.
-            idx, *others = sorted(pending)
-            el_props = pending[idx]
+            # One {index, value} entry per updated element, in index order.
             from .models.symbolizers import Marker as PydanticMarker
 
-            if "type" not in el_props:
-                el_type = self._inherited_marker_element_type(idx)
-                if el_type is not None:
-                    el_props = {"type": el_type, **el_props}
-            effective_sym.marker = PydanticMarker(
-                alter=True, elements={"index": idx, "value": el_props}
-            )
-            for other in others:
-                logger.warning(
-                    "marker.elements[%d]: only one element of the marker can be "
-                    "updated per rule in CS-JSON; this update is ignored",
-                    other,
-                )
+            updates = []
+            for idx in sorted(pending):
+                el_props = pending[idx]
+                if "type" not in el_props:
+                    el_type = self._inherited_marker_element_type(idx)
+                    if el_type is not None:
+                        el_props = {"type": el_type, **el_props}
+                updates.append({"index": idx, "value": el_props})
+            effective_sym.marker = PydanticMarker(alter=True, elements=updates)
             self._pending_marker_element_assignments = {}
         # Comments on the lines before the rule's properties describe its symbolizer
         sym_comments = [
