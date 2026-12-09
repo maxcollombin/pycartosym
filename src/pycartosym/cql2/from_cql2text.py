@@ -289,7 +289,20 @@ class Cql2TextTreeWalker:
 
     @staticmethod
     def power_term(ctx) -> _ExprNode:
-        """``arithmeticFactor (POW arithmeticFactor)?`` -> at most one POW."""
+        """``arithmeticFactor (POW arithmeticFactor)?`` -> at most one POW.
+
+        A sign on the base without parentheses applies to the power:
+        ``-a ^ 2`` is ``-(a ^ 2)`` and ``-2 ^ 2`` is -4, while
+        ``(-a) ^ 2`` keeps the sign on the base.
+        """
+        base = ctx.arithmeticFactor(0)
+        if ctx.POW() is not None and base.LPAR() is None and base.MINUS() is not None:
+            power = BinaryOperationExpression(
+                left=Cql2TextTreeWalker.atom(base.atom()),
+                operator=BinaryOperator.POWER,
+                right=Cql2TextTreeWalker.arithmetic_factor(ctx.arithmeticFactor(1)),
+            )
+            return UnaryOperationExpression(operator=UnaryOperator.MINUS, operand=power)
         return Cql2TextTreeWalker._fold_children(
             ctx,
             Cql2TextTreeWalker.arithmetic_factor,

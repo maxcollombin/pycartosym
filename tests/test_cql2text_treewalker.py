@@ -136,14 +136,18 @@ def test_arithmetic_precedence():
 
 
 def test_unary_minus_and_power():
-    # `powerTerm: arithmeticFactor (POW arithmeticFactor)?` and
-    # `arithmeticFactor: MINUS? atom` — the minus binds to the base *before*
-    # POW is applied, i.e. `-2^3` is `(-2)^3`, not `-(2^3)`.
-    model = parse_cql2_text("a = -2^3")
-    rhs = model.right
+    # A sign on the base of `^` without parentheses applies to the power
+    # (opengeospatial/cartographic-symbology#199): `-2^3` is `-(2^3)`.
+    rhs = parse_cql2_text("a = -2^3").right
+    assert isinstance(rhs, UnaryOperationExpression)
+    assert rhs.operator == UnaryOperator.MINUS
+    assert rhs.operand.operator == BinaryOperator.POWER
+
+
+def test_parenthesised_negative_base_of_power():
+    rhs = parse_cql2_text("a = (-2)^3").right
     assert rhs.operator == BinaryOperator.POWER
     assert isinstance(rhs.left, UnaryOperationExpression)
-    assert rhs.left.operator == UnaryOperator.MINUS
 
 
 def test_idiv_and_mod():
