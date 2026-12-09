@@ -121,3 +121,34 @@ def test_conditional_argument_of_a_call_with_several_arguments(text, expected):
     )
     label = style.to_dict()["stylingRules"][0]["symbolizer"]["label"]
     assert label["elements"][0]["text"] == expected
+
+
+_B = {"property": "b"}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("-b ^ 2", {"op": "-", "args": [{"op": "^", "args": [_B, 2]}]}),
+        ("-2 ^ 2", {"op": "-", "args": [{"op": "^", "args": [2, 2]}]}),
+        ("(-2) ^ 2", {"op": "^", "args": [-2, 2]}),
+        ("(-b) ^ 2", {"op": "^", "args": [{"op": "-", "args": [_B]}, 2]}),
+        ("2 ^ -b", {"op": "^", "args": [2, {"op": "-", "args": [_B]}]}),
+        ("-b * 2", {"op": "*", "args": [{"op": "-", "args": [_B]}, 2]}),
+        (
+            "3 * -b ^ 2",
+            {
+                "op": "*",
+                "args": [3, {"op": "-", "args": [{"op": "^", "args": [_B, 2]}]}],
+            },
+        ),
+    ],
+)
+def test_a_sign_before_a_power_applies_to_the_power(text, expected):
+    # opengeospatial/cartographic-symbology#199
+    assert to_cql2_json(parse_text(text)) == expected
+    style = CartoSymParser().parse_string_to_pydantic(
+        f"A[x < {text}] {{ opacity: 1; }}"
+    )
+    selector = style.to_dict()["stylingRules"][0]["selector"]
+    assert selector["args"][1] == {"op": "<", "args": [{"property": "x"}, expected]}
