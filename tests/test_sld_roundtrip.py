@@ -50,7 +50,7 @@ class TestRoundTrip:
 
 class TestDataLayerMetadataStripping:
     def test_datalayer_type_and_dims_conjuncts_are_dropped_not_round_tripped(self):
-        """dataLayer.type/featuresGeometryDimensions have no SLD/SE
+        """dataLayer.type/featuresGeometryDimension have no SLD/SE
         representation — writing then reading back a selector that uses
         them, alongside dataLayer.id, drops them permanently rather than
         round-tripping.
@@ -80,7 +80,7 @@ class TestDataLayerMetadataStripping:
                                         "op": "=",
                                         "args": [
                                             {
-                                                "sysId": "dataLayer.featuresGeometryDimensions"  # noqa: E501
+                                                "sysId": "dataLayer.featuresGeometryDimension"  # noqa: E501
                                             },
                                             2,
                                         ],

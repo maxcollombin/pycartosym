@@ -20,7 +20,7 @@ the MapLibre layer's own ``id`` regardless (see
 compared with anything but ``=``, still raises — real information this
 codec has no target for.
 
-``sysId dataLayer.featuresGeometryDimensions`` is the one exception: a
+``sysId dataLayer.featuresGeometryDimension`` is the one exception: a
 ``=``/``!=`` comparison against ``0``/``1``/``2`` maps to (from) the
 MapLibre ``["==``/``!=", ["geometry-type"], "Point"/"LineString"/
 "Polygon"]`` filter expression — unlike ``dataLayer.id``/``dataLayer.type``
@@ -65,14 +65,14 @@ _CMP_INV["!="] = "!="  # legacy CS-JSON spelling of CQL2 `<>`
 
 _SPECIAL_KEYS = {"$type", "$id"}
 
-# CartoSym dataLayer.featuresGeometryDimensions <-> MapLibre geometry-type.
+# CartoSym dataLayer.featuresGeometryDimension <-> MapLibre geometry-type.
 # The MapLibre expression collapses Multi* onto their base type (documented
 # in the vendored v8.json spec), matching the CartoSym dimension's own
 # 0/1/2 = point/curve/surface convention (confirmed against the public
 # examples corpus: point/line/polygon feature layers use exactly these).
 _GEOMETRY_TYPE_BY_DIMENSION = {0: "Point", 1: "LineString", 2: "Polygon"}
 _DIMENSION_BY_GEOMETRY_TYPE = {v: k for k, v in _GEOMETRY_TYPE_BY_DIMENSION.items()}
-_FEATURES_GEOMETRY_DIMENSIONS_SYSID = "dataLayer.featuresGeometryDimensions"
+_FEATURES_GEOMETRY_DIMENSIONS_SYSID = "dataLayer.featuresGeometryDimension"
 
 
 def _is_op(op: Any, name: str) -> bool:
@@ -156,7 +156,7 @@ def filter_to_selector(mb_filter: list[Any]) -> dict[str, Any]:
             if dimension is None:
                 raise NotImplementedError(
                     f"MapLibre geometry-type value {value!r} has no CartoSym "
-                    "featuresGeometryDimensions mapping"
+                    "featuresGeometryDimension mapping"
                 )
             return {
                 "op": _CMP[op],
@@ -274,7 +274,7 @@ def _comparison_value(value: Any) -> Any:
 
 
 def _geometry_dimensions_filter_conjunct(selector: Any) -> list[Any] | None:
-    """Map a ``dataLayer.featuresGeometryDimensions`` comparison to a filter.
+    """Map a ``dataLayer.featuresGeometryDimension`` comparison to a filter.
 
     A ``=``/``<>`` comparison maps to the equivalent MapLibre
     ``["=="/"!=", ["geometry-type"], …]`` filter expression. Unlike
@@ -336,7 +336,7 @@ def selector_to_filter(selector: Any) -> list[Any]:
     if zoom_conjunct is not None:
         return zoom_conjunct
 
-    # Same reasoning: dataLayer.featuresGeometryDimensions is a sysId, not
+    # Same reasoning: dataLayer.featuresGeometryDimension is a sysId, not
     # a feature property, and has an exact MapLibre equivalent of its own
     # (see _geometry_dimensions_filter_conjunct) — checked ahead of the
     # generic property-comparison dispatch below.

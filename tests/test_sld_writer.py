@@ -854,7 +854,7 @@ class TestWriteFeatureTypeName:
                                     "op": "=",
                                     "args": [
                                         {
-                                            "sysId": "dataLayer.featuresGeometryDimensions"  # noqa: E501
+                                            "sysId": "dataLayer.featuresGeometryDimension"  # noqa: E501
                                         },
                                         2,
                                     ],
@@ -880,7 +880,7 @@ class TestWriteFeatureTypeName:
                         {
                             "op": "=",
                             "args": [
-                                {"sysId": "dataLayer.featuresGeometryDimensions"},
+                                {"sysId": "dataLayer.featuresGeometryDimension"},
                                 2,
                             ],
                         },

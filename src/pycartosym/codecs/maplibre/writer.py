@@ -583,8 +583,16 @@ def _text_layer_layout_paint(text_el: Any) -> tuple[dict[str, Any], dict[str, An
         if isinstance(alignment, (list, tuple)) and len(alignment) == 2:
             h, v = alignment[0], alignment[1]
         else:
-            h = _attr(alignment, "h_alignment") or _attr(alignment, "hAlignment")
-            v = _attr(alignment, "v_alignment") or _attr(alignment, "vAlignment")
+            h = (
+                _attr(alignment, "h_alignment")
+                or _attr(alignment, "horizontal")
+                or _attr(alignment, "hAlignment")
+            )
+            v = (
+                _attr(alignment, "v_alignment")
+                or _attr(alignment, "vertical")
+                or _attr(alignment, "vAlignment")
+            )
         anchor = _ALIGNMENT_TO_ANCHOR.get((h, v))
         if anchor is None:
             raise NotImplementedError(f"Text.alignment {(h, v)!r} is not mapped")

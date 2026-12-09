@@ -565,7 +565,7 @@ def convert_identifier(name: str) -> Any:
 
 
 _FEATURE_SYSIDS = frozenset(
-    {"feature.id", "feature.geometry", "feature.geometryDimensions", "feature.pass"}
+    {"feature.id", "feature.geometry", "feature.geometryDimension", "feature.pass"}
 )
 
 

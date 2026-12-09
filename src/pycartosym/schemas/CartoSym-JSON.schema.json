@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OGC Cartographic Symbology - Part 1: Core Model and Encodings - JSON Schema",
-  "$ref": "#/$defs/style",
+  "allOf": [ { "$ref": "#/$defs/openStyle" }, { "$ref": "#/$defs/checkSysIds" } ],
   "$defs": {
-    "style": {
+    "openStyle": {
       "type": "object",
       "required": [ "stylingRules" ],
       "properties": {
@@ -63,6 +63,7 @@
          "stroke": { "$ref": "#/$defs/stroke" },
          "marker": { "$ref": "#/$defs/marker" },
          "label": { "$ref": "#/$defs/label" },
+         "font": { "$ref": "#/$defs/font" },
 
          "colorChannels": { "$ref": "#/$defs/color0to1" },
          "alphaChannel": { "$ref": "#/$defs/zeroToOne" },
@@ -261,7 +262,8 @@
              "required": [ "elements" ],
              "properties":
              {
-                "elements": { "$ref": "#/$defs/graphicArray" }
+                "elements": { "$ref": "#/$defs/graphicArray" },
+                "font": { "$ref": "#/$defs/font" }
              }
           }
        ]
@@ -424,6 +426,10 @@
                 "type": { "type": "string", "enum": [ "Image" ] },
                 "image": { "$ref": "#/$defs/resource" },
                 "hotSpot": { "$ref": "#/$defs/unitPoint" },
+                "size": {
+                   "$comment": "A single value sets the width and the height; a point sets the width (x) and the height (y), either of which can be left out.",
+                   "anyOf": [ { "$ref": "#/$defs/unitValue" }, { "$ref": "#/$defs/unitPoint" } ]
+                },
                 "tint": { "$ref": "#/$defs/color" },
                 "blackTint": { "$ref": "#/$defs/color" },
                 "alphaThreshold": { "$ref": "#/$defs/zeroToOne" }
@@ -465,8 +471,8 @@
                 "type": "object",
                 "properties":
                 {
-                  "hAlignment": { "$ref": "#/$defs/hAlignment" },
-                  "vAlignment": { "$ref": "#/$defs/vAlignment" },
+                  "horizontal": { "$ref": "#/$defs/hAlignment" },
+                  "vertical": { "$ref": "#/$defs/vAlignment" },
                   "alter": { "type": "boolean" }
                 }
              }
@@ -499,7 +505,7 @@
           "properties": {
              "alter": { "type": "boolean" },
              "face": { "$ref": "#/$defs/characterExpression" },
-             "size": { "$ref": "#/$defs/numericExpression" },
+             "size": { "$ref": "#/$defs/unitValue" },
              "bold": { "$ref": "#/$defs/boolExpression" },
              "italic": { "$ref": "#/$defs/boolExpression" },
              "underline": { "$ref": "#/$defs/boolExpression" },
@@ -1102,26 +1108,22 @@
         { "type": "null" }
       ]
     },
-    "systemIdentifier": {
-       "type": "object",
-       "required": [ "sysId" ],
-       "properties":
-       {
-          "sysId": {
-             "type": "string",
-             "anyOf": [
-               { "pattern": "^capabilities\\.vendor\\.[^.]+\\..+$" },
+    "knownSysId": {
+      "$comment": "The System Identifiers defined by this Part. A later Part or an extension lists its own in its knownSysId; a schema combining Parts checks a sysId against anyOf the knownSysId of each Part it uses (see the JSON Schema section of the JSON encoding clause).",
+      "type": "string",
+      "anyOf": [
+               { "pattern": "^(capabilities\\.)?vendor\\.[^.]+\\..+$" },
                { "enum": [
                "dataLayer",
                "dataLayer.id",
                "dataLayer.type",
                "dataLayer.features",
                "dataLayer.featuresGeometry",
-               "dataLayer.featuresGeometryDimensions",
+               "dataLayer.featuresGeometryDimension",
                "feature",
                "feature.id",
                "feature.geometry",
-               "feature.geometryDimensions",
+               "feature.geometryDimension",
                "feature.pass",
                "viz",
                "viz.sd",
@@ -1163,6 +1165,7 @@
                "viz.timeOfDay.minutes",
                "viz.timeOfDay.seconds",
                "capabilities",
+               "vendor",
                "capabilities.vector",
                "capabilities.coverage",
                "capabilities.labels",
@@ -1185,6 +1188,21 @@
                "capabilities.variables"
                ] }
              ]
+    },
+    "checkSysIds": {
+      "$comment": "Walks a style and checks every sysId against knownSysId. Part 1 uses it in the root; a schema combining Parts references openStyle and defines its own checkSysIds against its own knownSysId.",
+      "properties": { "sysId": { "$ref": "#/$defs/knownSysId" } },
+      "additionalProperties": { "$ref": "#/$defs/checkSysIds" },
+      "items": { "$ref": "#/$defs/checkSysIds" }
+    },
+    "systemIdentifier": {
+       "type": "object",
+       "required": [ "sysId" ],
+       "properties":
+       {
+          "sysId": {
+             "type": "string",
+             "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
           }
        }
     },
@@ -1583,11 +1601,15 @@
         "args": {
           "$ref": "#/$defs/arithmeticOperands"
         }
-      }
+      },
+      "$comment": "A - with one argument is a negation; every other arithmetic operator takes two arguments.",
+      "if": { "properties": { "op": { "const": "-" } } },
+      "then": { "properties": { "args": { "minItems": 1 } } },
+      "else": { "properties": { "args": { "minItems": 2 } } }
     },
     "arithmeticOperands": {
       "type": "array",
-      "minItems": 2,
+      "minItems": 1,
       "maxItems": 2,
       "items": { "$ref": "#/$defs/numericExpression" }
     },

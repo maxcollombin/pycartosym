@@ -84,21 +84,21 @@ from pycartosym.codecs.maplibre._filter import (
             ["==", ["geometry-type"], "Point"],
             {
                 "op": "=",
-                "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 0],
+                "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 0],
             },
         ),
         (
             ["==", ["geometry-type"], "LineString"],
             {
                 "op": "=",
-                "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 1],
+                "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 1],
             },
         ),
         (
             ["!=", ["geometry-type"], "Polygon"],
             {
                 "op": "<>",
-                "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 2],
+                "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 2],
             },
         ),
     ],
@@ -222,7 +222,7 @@ def test_strip_datalayer_id_unwraps_single_surviving_sibling():
 def test_selector_to_filter_geometry_dimensions_equal():
     selector = {
         "op": "=",
-        "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 2],
+        "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 2],
     }
     assert selector_to_filter(selector) == ["==", ["geometry-type"], "Polygon"]
 
@@ -230,7 +230,7 @@ def test_selector_to_filter_geometry_dimensions_equal():
 def test_selector_to_filter_geometry_dimensions_not_equal():
     selector = {
         "op": "<>",
-        "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 0],
+        "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 0],
     }
     assert selector_to_filter(selector) == ["!=", ["geometry-type"], "Point"]
 
@@ -238,7 +238,7 @@ def test_selector_to_filter_geometry_dimensions_not_equal():
 def test_selector_to_filter_geometry_dimensions_reversed_operand_order():
     selector = {
         "op": "=",
-        "args": [1, {"sysId": "dataLayer.featuresGeometryDimensions"}],
+        "args": [1, {"sysId": "dataLayer.featuresGeometryDimension"}],
     }
     assert selector_to_filter(selector) == ["==", ["geometry-type"], "LineString"]
 
@@ -246,7 +246,7 @@ def test_selector_to_filter_geometry_dimensions_reversed_operand_order():
 def test_selector_to_filter_geometry_dimensions_bad_comparator_raises():
     selector = {
         "op": "<",
-        "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 2],
+        "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 2],
     }
     with pytest.raises(NotImplementedError):
         selector_to_filter(selector)
@@ -255,7 +255,7 @@ def test_selector_to_filter_geometry_dimensions_bad_comparator_raises():
 def test_selector_to_filter_geometry_dimensions_unknown_value_raises():
     selector = {
         "op": "=",
-        "args": [{"sysId": "dataLayer.featuresGeometryDimensions"}, 3],
+        "args": [{"sysId": "dataLayer.featuresGeometryDimension"}, 3],
     }
     with pytest.raises(NotImplementedError):
         selector_to_filter(selector)

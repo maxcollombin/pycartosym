@@ -155,7 +155,7 @@ class SldWriter(CodecWriter):
         not test ``viz.pass`` applies in pass 0 only. Rules with no
         ``dataLayer.id`` conjunct go into a ``se:FeatureTypeStyle`` with no
         ``se:FeatureTypeName`` child. Also strips (without re-emitting)
-        any ``dataLayer.type``/``dataLayer.featuresGeometryDimensions``
+        any ``dataLayer.type``/``dataLayer.featuresGeometryDimension``
         conjuncts found alongside it — see
         ``_filter.py::extract_feature_type_name``. SLD/SE has no
         representation for either, so this is a write-only lossy strip.

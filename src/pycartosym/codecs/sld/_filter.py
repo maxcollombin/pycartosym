@@ -90,7 +90,7 @@ def merge_feature_type_name(name: str | None, selector: dict | None) -> dict | N
     Only ``dataLayer.id`` is reconstructed here; ``dataLayer.type =
     coverage`` comes back through :func:`merge_datalayer_type` for a
     ``se:RasterSymbolizer`` without raster fields, and
-    ``dataLayer.featuresGeometryDimensions`` has no SLD/SE form.
+    ``dataLayer.featuresGeometryDimension`` has no SLD/SE form.
     """
     if name is None:
         return selector
