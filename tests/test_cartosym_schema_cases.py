@@ -91,3 +91,15 @@ def _expect_invalid(case: dict[str, Any]) -> Any:
 @pytest.mark.parametrize("case", [_expect_invalid(c) for c in _INVALID])
 def test_bundled_schema_rejects_an_invalid_document(case):
     assert not _validator().is_valid(case["document"])
+
+
+def test_text_alignment_is_written_horizontal_vertical_and_reads_the_old_names():
+    from pycartosym.models.symbolizers import TextAlignment
+
+    for doc in (
+        {"horizontal": "left", "vertical": "top"},
+        {"hAlignment": "left", "vAlignment": "top"},
+    ):
+        assert TextAlignment.model_validate(doc).model_dump(
+            by_alias=True, exclude_none=True
+        ) == {"horizontal": "left", "vertical": "top"}

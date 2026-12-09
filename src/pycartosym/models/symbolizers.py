@@ -439,13 +439,20 @@ class FontOutline(BaseCartoSymModel):
 class TextAlignment(BaseCartoSymModel):
     """Text alignment configuration."""
 
+    # `horizontal`/`vertical` are the names in the schema and are the ones
+    # written; `hAlignment`/`vAlignment` (earlier schema versions and pycartosym
+    # releases up to 0.9.0) are still read.
     h_alignment: str | None = Field(
         None,
-        alias="hAlignment",
+        validation_alias=AliasChoices("horizontal", "hAlignment", "h_alignment"),
+        serialization_alias="horizontal",
         description="Horizontal alignment: left, center, right",
     )
     v_alignment: str | None = Field(
-        None, alias="vAlignment", description="Vertical alignment: top, middle, bottom"
+        None,
+        validation_alias=AliasChoices("vertical", "vAlignment", "v_alignment"),
+        serialization_alias="vertical",
+        description="Vertical alignment: top, middle, bottom",
     )
     alter: bool | None = Field(None, description="Alter behavior flag")
 

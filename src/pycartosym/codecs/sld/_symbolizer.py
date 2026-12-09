@@ -1769,8 +1769,16 @@ def _alignment_hv(alignment: Any):
     if isinstance(alignment, (list, tuple)) and len(alignment) == 2:
         return alignment[0], alignment[1]
     if isinstance(alignment, dict):
-        h = alignment.get("hAlignment") or alignment.get("h_alignment")
-        v = alignment.get("vAlignment") or alignment.get("v_alignment")
+        h = (
+            alignment.get("horizontal")
+            or alignment.get("hAlignment")
+            or alignment.get("h_alignment")
+        )
+        v = (
+            alignment.get("vertical")
+            or alignment.get("vAlignment")
+            or alignment.get("v_alignment")
+        )
         return h, v
     h = _g(alignment, "h_alignment")
     v = _g(alignment, "v_alignment")
