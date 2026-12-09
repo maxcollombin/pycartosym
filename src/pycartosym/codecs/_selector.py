@@ -11,7 +11,7 @@ from typing import Any
 
 _DATALAYER_METADATA_SYSIDS = (
     "dataLayer.type",
-    "dataLayer.featuresGeometryDimensions",
+    "dataLayer.featuresGeometryDimension",
 )
 
 
@@ -75,13 +75,13 @@ def extract_feature_type_name(
     """Split the ``dataLayer.*`` conjuncts out of *selector*.
 
     Pulls ``dataLayer.id`` / ``dataLayer.type`` /
-    ``dataLayer.featuresGeometryDimensions`` from anywhere in an
+    ``dataLayer.featuresGeometryDimension`` from anywhere in an
     arbitrarily-nested ``and`` chain (real generated CS-JSON right-nests
     these three conjuncts, not a flat 3-ary ``and``).
 
     ``dataLayer.id`` is captured and returned for the caller to emit as
     ``<se:FeatureTypeName>``. ``dataLayer.type``/
-    ``dataLayer.featuresGeometryDimensions`` are silently dropped — SLD/SE
+    ``dataLayer.featuresGeometryDimension`` are silently dropped — SLD/SE
     has no representation for either; this is a permanent, write-only lossy
     simplification. Mirrors the same detection logic as
     ``converter.py:217-244`` / ``ast_converter.py:1014,1038``.

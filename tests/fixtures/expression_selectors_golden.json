@@ -1067,7 +1067,7 @@
             {
               "args": [
                 {
-                  "sysId": "dataLayer.featuresGeometryDimensions"
+                  "sysId": "dataLayer.featuresGeometryDimension"
                 },
                 0
               ],
@@ -1115,7 +1115,7 @@
             {
               "args": [
                 {
-                  "sysId": "dataLayer.featuresGeometryDimensions"
+                  "sysId": "dataLayer.featuresGeometryDimension"
                 },
                 2
               ],
@@ -1258,7 +1258,7 @@
             {
               "args": [
                 {
-                  "sysId": "dataLayer.featuresGeometryDimensions"
+                  "sysId": "dataLayer.featuresGeometryDimension"
                 },
                 1
               ],
@@ -1347,7 +1347,7 @@
             {
               "args": [
                 {
-                  "sysId": "dataLayer.featuresGeometryDimensions"
+                  "sysId": "dataLayer.featuresGeometryDimension"
                 },
                 0
               ],

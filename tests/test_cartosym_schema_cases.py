@@ -75,6 +75,19 @@ _INVALID: list[dict[str, Any]] = [
 ]
 
 
-@pytest.mark.parametrize("case", _INVALID, ids=_id)
+# Invalid in the exported cases, accepted by the current schema of the standard
+# (a - with one argument is a negation): drop the entry when the cases are
+# exported again.
+_OUTDATED_INVALID = {"expressions: -(x)"}
+
+
+def _expect_invalid(case: dict[str, Any]) -> Any:
+    marks = []
+    if _id(case) in _OUTDATED_INVALID:
+        marks.append(pytest.mark.xfail(strict=True, reason="outdated exported case"))
+    return pytest.param(case, id=_id(case), marks=marks)
+
+
+@pytest.mark.parametrize("case", [_expect_invalid(c) for c in _INVALID])
 def test_bundled_schema_rejects_an_invalid_document(case):
     assert not _validator().is_valid(case["document"])
