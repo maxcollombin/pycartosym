@@ -24,7 +24,10 @@ both drawn.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _GRAPHIC_CONTAINER_KEYS = ("marker", "label")
 
@@ -177,7 +180,8 @@ def _merge_elements(base_elements: Any, override_elements: Any) -> Any:
 
     * ``None`` -> keep the inherited list unchanged
     * ``{"index": N, "value": G}`` (or a list of them) -> replace element N
-      of the inherited list (padding with ``{}`` if the list is shorter)
+      of the inherited list; only ``index == length`` adds an element (after
+      the last one), a larger index is ignored with a warning
     * anything else (a plain list of graphics) -> full replacement
     """
     if override_elements is None:
@@ -194,9 +198,18 @@ def _merge_elements(base_elements: Any, override_elements: Any) -> Any:
         merged = list(base_elements) if isinstance(base_elements, list) else []
         for entry in indexed:
             idx = entry["index"]
-            while len(merged) <= idx:
-                merged.append({})
-            merged[idx] = entry["value"]
+            if idx < len(merged):
+                merged[idx] = entry["value"]
+            elif idx == len(merged):  # the element right after the last one
+                merged.append(entry["value"])
+            else:
+                logger.warning(
+                    "element update at index %s ignored: the array has %d "
+                    "element(s) and only index %d adds one",
+                    idx,
+                    len(merged),
+                    len(merged),
+                )
         return merged
 
     return override_elements
