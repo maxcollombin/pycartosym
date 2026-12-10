@@ -16,6 +16,7 @@ from antlr4.tree.Tree import ErrorNode, TerminalNode
 
 from pycartosym.exceptions import CartoSymSyntaxError
 from pycartosym.models.symbolizers import Fill as ModelFill
+from pycartosym.models.symbolizers import Font as ModelFont
 from pycartosym.models.symbolizers import Label as ModelLabel
 from pycartosym.models.symbolizers import Marker as ModelMarker
 from pycartosym.models.symbolizers import Stroke as ModelStroke
@@ -28,6 +29,7 @@ from .ast import PropertyAssignment as AstPropertyAssignment
 from .ast_converter import (
     _IDENTIFIER_RE,
     AstToPydanticConverter,
+    _coerce_font_dict,
     _coerce_transform,
     _coerce_unit_scalar,
     _normalize_graphic_element,
@@ -1417,6 +1419,25 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             # Fallback
             return str(expr)
 
+    @classmethod
+    def _font_member(cls, expr_ctx, top_level: bool) -> ModelFont | None:
+        """The ``font: { ... }`` of a symbolizer, or a member of a marker or label.
+
+        *expr_ctx* is the value of the property (``top_level=True``), or the
+        ``{ ... }`` block that holds a ``font`` member.
+        """
+        if expr_ctx is None:
+            return None
+        font = (
+            cls._extract_anonymous_dict(expr_ctx)
+            if top_level
+            else cls._extract_top_level_dict_value(expr_ctx, "font")
+        )
+        if font is None:
+            return None
+        _coerce_font_dict(font)
+        return ModelFont.model_validate(font)
+
     def _handle_property_assignment_enhanced(
         self, prop_name: str, prop_value: str, symbolizer, assignment=None
     ):
@@ -1437,6 +1458,12 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             setattr(symbolizer, prop_name, ref)
             return
 
+        if prop_name == "font":
+            font = self._font_member(expr_ctx, top_level=True)
+            if font is not None:
+                symbolizer.font = font
+                return
+
         # Special handler for marker property (must be first, not nested)
         if prop_name == "marker":
             form = _empty_form(prop_value)
@@ -1456,7 +1483,10 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 elements = self._extract_elements_from_antlr(expr_ctx)
             # Use the Pydantic Marker model (not the AST dataclass) so that
             # assignment to the Pydantic Symbolizer passes validation.
-            symbolizer.marker = ModelMarker(elements=elements if elements else None)
+            symbolizer.marker = ModelMarker(
+                font=self._font_member(expr_ctx, top_level=False),
+                elements=elements if elements else None,
+            )
             return
 
         if prop_name == "label":
@@ -1495,7 +1525,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                     _coerce_transform(el)
             # Use the Pydantic Label model so it passes Symbolizer validation.
             symbolizer.label = ModelLabel(
-                elements=elements if elements else None, placement=placement
+                font=self._font_member(expr_ctx, top_level=False),
+                elements=elements if elements else None,
+                placement=placement,
             )
             return
 

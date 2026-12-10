@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .cql2.to_json import split_on_comparison_operator
 from .cql2.to_text import quote_string
@@ -427,6 +427,8 @@ class Converter:
             zorder_val = getattr(symbolizer, "z_order", None)
         if zorder_val is not None:
             lines.append(f"  zOrder: {self._format_value(zorder_val)};")
+        if getattr(symbolizer, "font", None) is not None:
+            lines.append("  " + self._font_to_css(symbolizer.font, "    ") + ";")
         # An explicit ``null`` is not the same as an absent property: for
         # ``fill`` / ``stroke`` it means not drawn, for ``marker`` / ``label`` it
         # unsets the default (writing nothing would leave the default in place).
@@ -673,7 +675,20 @@ class Converter:
                     "(no grammar syntax for it)"
                 )
         elements = getattr(marker, "elements", None)
+        font = getattr(marker, "font", None)
+        if font is not None and getattr(marker, "alter", None):
+            raise NotImplementedError(
+                "marker.font: not yet written back to CartoSym-CSS "
+                "(no syntax to alter the font of a marker)"
+            )
+        font_text = (
+            f"{self._font_to_css(font, '                ')}, "
+            if font is not None
+            else ""
+        )
         if not elements:
+            if font is not None and elements is None:
+                return [f"  marker: {{{font_text.removesuffix(', ')}}};"]
             if getattr(marker, "alter", None):
                 if elements is not None:  # alter: true, elements: [] — clear them
                     lines.append("  marker.elements: [];")
@@ -722,7 +737,7 @@ class Converter:
             # Only the elements change: the marker's other members stay as set
             lines.append(f"  marker.elements: {elements_block};")
         else:
-            lines.append(f"  marker: {{elements: {elements_block}}};")
+            lines.append(f"  marker: {{{font_text}elements: {elements_block}}};")
         return lines
 
     def _label_to_css(self, label) -> list:
@@ -745,7 +760,15 @@ class Converter:
                 )
         elements = getattr(label, "elements", None)
         placement = getattr(label, "placement", None)
+        font = getattr(label, "font", None)
+        if font is not None and getattr(label, "alter", None):
+            raise NotImplementedError(
+                "label.font: not yet written back to CartoSym-CSS "
+                "(no syntax to alter the font of a label)"
+            )
         parts = []
+        if font is not None:
+            parts.append(self._font_to_css(font, "                "))
         if elements is not None and not elements:
             parts.append("elements: []")
         if elements:
@@ -813,6 +836,52 @@ class Converter:
         if not parts:
             return None
         return "{" + "; ".join(parts) + "}"
+
+    def _font_to_css(self, font, inner_pad: str) -> str:
+        """A ``font: { ... }`` property of a graphic, a marker, a label or a rule."""
+        if isinstance(font, BaseModel):  # a Font model: its members that are set
+            font = {
+                name: value
+                for name in type(font).model_fields
+                if (value := getattr(font, name)) is not None
+            }
+        if not isinstance(font, dict):
+            return f"font: {font}"
+        fp = []
+        for k, v in font.items():
+            if k == "face" and isinstance(v, str):
+                fv = quote_string(v)
+            elif k == "color":
+                fv = self._format_color(v)
+            elif k == "size":
+                # unit value, bare number, or a numeric expression
+                # (e.g. viz.sd / 1000, OGC issue #115).
+                fv = self._format_unit_value(v)
+            elif k == "outline" and isinstance(v, (dict, BaseModel)):
+                # Serialize outline as CSCSS inline object: {key: val; ...}
+                if isinstance(v, BaseModel):
+                    v = {
+                        n: x
+                        for n in type(v).model_fields
+                        if (x := getattr(v, n)) is not None
+                    }
+                out_parts = []
+                for ok, ov in v.items():
+                    if ok == "color":
+                        ovf = self._format_color(ov)
+                    elif isinstance(ov, bool):
+                        ovf = str(ov).lower()
+                    else:
+                        ovf = self._format_value(ov)
+                    out_parts.append(f"{ok}: {ovf}")
+                fv = "{" + "; ".join(out_parts) + "}"
+            elif isinstance(v, bool):
+                fv = str(v).lower()
+            else:
+                fv = self._format_value(v)
+            fp.append(f"{k}: {fv}")
+        font_inner = (";\n" + inner_pad + "   ").join(fp)
+        return f"font: {{\n{inner_pad}   {font_inner};\n{inner_pad}}}"
 
     def _graphic_prop_lines(self, el, indent: int = 0) -> list[str]:
         """The ``name: value`` lines of a graphic element, ``alter`` included."""
@@ -1012,40 +1081,7 @@ class Converter:
         # font
         font = _get(el, "font")
         if font is not None:
-            if isinstance(font, dict):
-                fp = []
-                for k, v in font.items():
-                    if k == "face" and isinstance(v, str):
-                        fv = quote_string(v)
-                    elif k == "color":
-                        fv = self._format_color(v)
-                    elif k == "size":
-                        # unit value, bare number, or a numeric expression
-                        # (e.g. viz.sd / 1000, OGC issue #115).
-                        fv = self._format_unit_value(v)
-                    elif k == "outline" and isinstance(v, dict):
-                        # Serialize outline as CSCSS inline object: {key: val; ...}
-                        out_parts = []
-                        for ok, ov in v.items():
-                            if ok == "color":
-                                ovf = self._format_color(ov)
-                            elif isinstance(ov, bool):
-                                ovf = str(ov).lower()
-                            else:
-                                ovf = self._format_value(ov)
-                            out_parts.append(f"{ok}: {ovf}")
-                        fv = "{" + "; ".join(out_parts) + "}"
-                    elif isinstance(v, bool):
-                        fv = str(v).lower()
-                    else:
-                        fv = self._format_value(v)
-                    fp.append(f"{k}: {fv}")
-                font_inner = (";\n" + inner_pad + "   ").join(fp)
-                prop_lines.append(
-                    f"font: {{\n{inner_pad}   {font_inner};\n{inner_pad}}}"
-                )
-            else:
-                prop_lines.append(f"font: {font}")
+            prop_lines.append(self._font_to_css(font, inner_pad))
 
         # image resource (Image type)
         image = _get(el, "image")
