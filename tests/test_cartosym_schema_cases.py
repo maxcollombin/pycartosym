@@ -76,9 +76,13 @@ _INVALID: list[dict[str, Any]] = [
 
 
 # Invalid in the exported cases, accepted by the current schema of the standard
-# (a - with one argument is a negation): drop the entry when the cases are
-# exported again.
-_OUTDATED_INVALID = {"expressions: -(x)"}
+# (a - with one argument is a negation; a dotpattern is no longer defined):
+# drop the entry when the cases are exported again.
+_OUTDATED_INVALID = {
+    "expressions: -(x)",
+    "other: dotpattern distance 3 items",
+    "other: dotpattern distance junk key",
+}
 
 
 def _expect_invalid(case: dict[str, Any]) -> Any:
