@@ -292,6 +292,42 @@ def _stroke_styling(inner: dict) -> dict:
     return out
 
 
+def _strip_comments(text: str) -> str:
+    """Remove ``//`` and ``/* */`` comments from *text*, outside string literals.
+
+    The lexer sends comments to a hidden channel, so one can stand anywhere
+    between tokens, but the source text of a value still holds it. A block
+    comment is replaced by a space and a line comment stops at the line end.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"'):
+            end = text.find(ch, i + 1)
+            end = n if end == -1 else end + 1
+            out.append(text[i:end])
+            i = end
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            out.append(" ")
+            i = n if end == -1 else end + 2
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end == -1 else end
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _source_text(ctx: Any) -> str:
+    """The source text of *ctx*, spaces kept and comments removed."""
+    return _strip_comments(
+        ctx.start.getInputStream().getText(ctx.start.start, ctx.stop.stop)
+    )
+
+
 def _strip_inline_comment(s: str) -> str:
     """Strip a ``//`` line comment from *s*, outside quoted string literals.
 
@@ -779,10 +815,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         """
         if expr_ctx is None:
             return ""
-        start = expr_ctx.start.start
-        stop = expr_ctx.stop.stop
-        input_stream = expr_ctx.start.getInputStream()
-        text = input_stream.getText(start, stop)
+        text = _source_text(expr_ctx)
         # Strip CSCSS string-literal quotes (single or double)
         if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
             text = text[1:-1]
@@ -1087,9 +1120,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         if expr_ctx:
             text = expr_ctx.getText()
             if text.startswith("{") and text.endswith("}"):
-                source = expr_ctx.start.getInputStream().getText(
-                    expr_ctx.start.start, expr_ctx.stop.stop
-                )
+                source = _source_text(expr_ctx)
                 value = self._variable_instance(name, source, expr_ctx)
             elif text.startswith("'") and text.endswith("'"):
                 value = text.strip("'")
@@ -1101,9 +1132,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                         value = float(text)
                     except ValueError:
                         # `3 px`, `@a * 2`...: an expression, not opaque text
-                        source = expr_ctx.start.getInputStream().getText(
-                            expr_ctx.start.start, expr_ctx.stop.stop
-                        )
+                        source = _source_text(expr_ctx)
                         value = convert_property_expression(
                             source
                         ) or convert_literal_value(text)
@@ -1324,9 +1353,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 # Parse the original text with the CQL2-Text grammar first: the
                 # tree walk below mangles quoted-string lists such as
                 # ``('water', 'river')``.
-                source = expr_ctx.start.getInputStream().getText(
-                    expr_ctx.start.start, expr_ctx.stop.stop
-                )
+                source = _source_text(expr_ctx)
                 expr = ExpressionParser._parse_expression_text(source)
                 if expr is None:
                     raise ValueError("empty selector expression")
@@ -1349,10 +1376,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         if ctx.lhValue() and ctx.expression():
             prop_name = ctx.lhValue().getText()
             expr_ctx = ctx.expression()
-            start = expr_ctx.start.start
-            stop = expr_ctx.stop.stop
-            input_stream = expr_ctx.start.getInputStream()
-            prop_value = input_stream.getText(start, stop)
+            prop_value = _source_text(expr_ctx)
 
             # Detect nested object patterns: plain {…}, ClassName{…}, ClassName(…),
             # and arrays […] (of graphics, in `marker.elements: [ Dot {…} ]`).
