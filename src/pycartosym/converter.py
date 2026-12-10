@@ -917,7 +917,18 @@ class Converter:
 
         # size (e.g. Dot.size)
         size = _get(el, "size")
-        if size is not None:
+        if isinstance(size, dict) and set(size) <= {"x", "y"} and size:
+            # a point (an Image size): one member per axis, either can be left out
+            for axis in ("x", "y"):
+                if axis in size:
+                    prop_lines.append(
+                        f"size.{axis}: {self._format_unit_value(size[axis])}"
+                    )
+        elif isinstance(size, list) and len(size) == 2:
+            prop_lines.append(
+                f"size: {' '.join(self._format_unit_value(v) for v in size)}"
+            )
+        elif size is not None:
             prop_lines.append(f"size: {self._format_unit_value(size)}")
 
         # color
