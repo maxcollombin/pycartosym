@@ -76,6 +76,18 @@ def _carries_unit(arg) -> bool:
     return isinstance(arg, dict) and arg.get("op") in _ARITHMETIC_OPS
 
 
+def _is_negative(arg) -> bool:
+    """Whether *arg* is a negative number or a one-argument ``-``."""
+    if isinstance(arg, (int, float)) and not isinstance(arg, bool):
+        return arg < 0
+    return (
+        isinstance(arg, dict)
+        and arg.get("op") == "-"
+        and isinstance(arg.get("args"), list)
+        and len(arg["args"]) == 1
+    )
+
+
 def _infix_operand(arg, parent_op: str, right: bool = False) -> str:
     """Format an operand of an infix operator, parenthesised if it binds looser.
 
@@ -83,6 +95,10 @@ def _infix_operand(arg, parent_op: str, right: bool = False) -> str:
     operators associate to the left: ``a - (b - c)`` is not ``a - b - c``.
     """
     text = expression_to_text(arg)
+    # A sign binds looser than `^` (`-a ^ 2` is `-(a ^ 2)`), so a negative base
+    # of `^` needs parentheses; elsewhere a sign needs none.
+    if _is_negative(arg):
+        return f"({text})" if parent_op == "^" and not right else text
     if isinstance(arg, dict):
         inner = _PRECEDENCE.get(arg.get("op", ""))
         parent = _PRECEDENCE.get(parent_op, 0)
@@ -356,6 +372,14 @@ def expression_to_text(expr, quote_bare_strings: bool = True) -> str:
 
             args_str = ", ".join(format_func_arg(a) for a in args)
             return f"{op}({args_str})"
+        # A negation: {"op": "-", "args": [x]} -> `-x`; the operand is
+        # parenthesised unless it is a power or a simple operand.
+        if op == "-" and len(args) == 1:
+            operand = expression_to_text(args[0])
+            loose = isinstance(args[0], dict) and (
+                _PRECEDENCE.get(args[0].get("op", ""), 6) < 6
+            )
+            return f"-({operand})" if loose or _is_negative(args[0]) else f"-{operand}"
         # Format binary comparison ops
         if len(args) == 2:
             left_arg, right_arg = args[0], args[1]

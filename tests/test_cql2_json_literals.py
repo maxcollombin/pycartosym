@@ -152,3 +152,23 @@ def test_a_sign_before_a_power_applies_to_the_power(text, expected):
     )
     selector = style.to_dict()["stylingRules"][0]["selector"]
     assert selector["args"][1] == {"op": "<", "args": [{"property": "x"}, expected]}
+
+
+@pytest.mark.parametrize(
+    ("expr", "text"),
+    [
+        ({"op": "^", "args": [{"op": "-", "args": [_B]}, 2]}, "(-b) ^ 2"),
+        ({"op": "-", "args": [{"op": "^", "args": [_B, 2]}]}, "-b ^ 2"),
+        ({"op": "^", "args": [-2, 2]}, "(-2) ^ 2"),
+        ({"op": "-", "args": [{"op": "^", "args": [2, 2]}]}, "-2 ^ 2"),
+        ({"op": "-", "args": [{"op": "+", "args": [_B, 1]}]}, "-(b + 1)"),
+        ({"op": "*", "args": [3, {"op": "-", "args": [_B]}]}, "3 * -b"),
+        ({"op": "^", "args": [2, {"op": "-", "args": [_B]}]}, "2 ^ -b"),
+    ],
+)
+def test_a_negation_is_written_as_text_and_reads_back(expr, text):
+    # pycartosym#317: written as a Python dict before
+    from pycartosym.cql2.to_text import expression_to_text
+
+    assert expression_to_text(expr) == text
+    assert to_cql2_json(parse_text(text)) == expr
