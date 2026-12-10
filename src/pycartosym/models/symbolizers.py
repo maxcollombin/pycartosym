@@ -291,6 +291,7 @@ class Marker(BaseCartoSymModel):
     alter: bool | None = Field(None, description="Alter behavior flag")
     position: UnitPoint | None = Field(None, description="Marker position")
     opacity: FlexibleOpacity | None = Field(None, description="Marker opacity")
+    font: Font | None = Field(None, description="Font of the Text elements")
     elements: Any | None = Field(
         None,
         description=(
@@ -333,6 +334,7 @@ class Label(BaseCartoSymModel):
     alter: bool | None = Field(None, description="Alter behavior flag")
     position: UnitPoint | None = Field(None, description="Label position")
     opacity: FlexibleOpacity | None = Field(None, description="Label opacity")
+    font: Font | None = Field(None, description="Font of the Text elements")
     elements: list[Graphic] | None = Field(
         None, description="Graphic elements in label"
     )
@@ -427,6 +429,8 @@ class Font(BaseCartoSymModel, AlterMixin):
     color: FlexibleColor | None = Field(None, description="Font color")
     opacity: FlexibleOpacity | None = Field(None, description="Font opacity")
     outline: FontOutline | None = Field(None, description="Font outline (halo)")
+
+    validate_size = field_validator("size", mode="before")(_validate_flexible_unit)
 
 
 class FontOutline(BaseCartoSymModel):
@@ -775,6 +779,9 @@ class Symbolizer(BaseCartoSymModel, CommentMixin):
         alias="zOrder",
         description="Z-order value (temporary - will be numericExpression)",
     )
+
+    # Default font of the Text graphics of the marker and the label
+    font: Font | None = Field(None, description="Font of the Text graphics")
 
     # Vector symbolizers
     # A variable can hold a whole fill or stroke: ``stroke: @outline``.
