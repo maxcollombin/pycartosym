@@ -996,6 +996,9 @@ class AstToPydanticConverter:
             ):
                 symbolizer_data["zOrder"] = ast_symbolizer.z_order
 
+            if getattr(ast_symbolizer, "font", None) is not None:
+                symbolizer_data["font"] = ast_symbolizer.font
+
             # Complex properties
             if hasattr(ast_symbolizer, "fill") and ast_symbolizer.fill:
                 fill = (
@@ -1259,6 +1262,8 @@ class AstToPydanticConverter:
                 marker_data["position"] = ast_marker.position
             if hasattr(ast_marker, "opacity") and ast_marker.opacity is not None:
                 marker_data["opacity"] = ast_marker.opacity
+            if getattr(ast_marker, "font", None) is not None:
+                marker_data["font"] = ast_marker.font
             # Elements — either a list of graphics or an indexed override {index, value}
             if hasattr(ast_marker, "elements") and ast_marker.elements is not None:
                 elements = ast_marker.elements
@@ -1514,6 +1519,8 @@ class AstToPydanticConverter:
                 label_data["position"] = ast_label.position
             if hasattr(ast_label, "opacity") and ast_label.opacity is not None:
                 label_data["opacity"] = ast_label.opacity
+            if getattr(ast_label, "font", None) is not None:
+                label_data["font"] = ast_label.font
             if hasattr(ast_label, "placement") and ast_label.placement is not None:
                 label_data["placement"] = ast_label.placement
             # Elements — list of graphics
