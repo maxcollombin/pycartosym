@@ -636,8 +636,21 @@ def _normalize_graphic_element(el: dict) -> None:
     # suffix is present (e.g. a Dot's `size: 10 px`) — same coercion as
     # `radius` below, for any element type (shapes don't get the
     # font/outline-specific coercion below).
+    # An Image size can be a point: `size: 6 mm 4 mm` is {x, y}, and `size.x: 6 mm`
+    # sets one axis (either can be left out).
+    for axis in ("x", "y"):
+        key = f"size.{axis}"
+        if key in el:
+            value = _coerce_unit_scalar(el.pop(key), ctx_map.get(key))
+            if not isinstance(el.get("size"), dict):
+                el["size"] = {}
+            el["size"][axis] = value
     if "size" in el and isinstance(el["size"], str):
-        el["size"] = _coerce_unit_scalar(el["size"], ctx_map.get("size"))
+        point = _parse_hotspot_string(el["size"])
+        if isinstance(point, list) and all(isinstance(v, dict) for v in point):
+            el["size"] = {"x": point[0], "y": point[1]}
+        else:
+            el["size"] = _coerce_unit_scalar(el["size"], ctx_map.get("size"))
 
     # A hex colour is [r, g, b] everywhere else (fill, stroke, font): a Dot's
     # colour and an Image's tint / blackTint likewise.
