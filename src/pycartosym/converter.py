@@ -1522,12 +1522,15 @@ class Converter:
         color = _get(styling, "color", "color")
         width = _get(styling, "width", "width")
         opacity = _get(styling, "opacity", "opacity")
+        cap = _get(styling, "cap", "cap")
         if color is not None:
             parts.append(f"color: {self._format_color(color)}")
         if width is not None:
             parts.append(f"width: {self._format_unit_value(width)}")
         if opacity is not None:
             parts.append(f"opacity: {self._format_value(opacity)}")
+        if cap is not None:
+            parts.append(f"cap: {self._format_value(cap)}")
         return "{" + "; ".join(parts) + "}"
 
     def _fix_unit_values(self, data):

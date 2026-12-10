@@ -291,6 +291,8 @@ def _stroke_styling(inner: dict) -> dict:
             out[key] = convert_numeric_expression_value(value, ctx_map.get(key))
         elif key == "opacity":
             out[key] = _opacity_value(value)
+        elif key == "cap":
+            out[key] = value.strip()
     return out
 
 

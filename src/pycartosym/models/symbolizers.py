@@ -189,6 +189,7 @@ class StrokeStyling(BaseCartoSymModel, AlterMixin):
         None, description="Stroke opacity (0.0-1.0)"
     )
     width: UnitValue | str | float | None = Field(None, description="Stroke width")
+    cap: str | None = Field(None, description="Stroke line cap")
 
     validate_width = field_validator("width", mode="before")(_validate_flexible_unit)
 
