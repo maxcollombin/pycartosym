@@ -126,7 +126,8 @@ class SldWriter(CodecWriter):
             r.nested_rules for r in style.styling_rules
         ):
             flat_rules = [
-                StylingRule.from_dict(d) for d in flatten_cascade_rules(absorbed)
+                StylingRule.from_dict(d)
+                for d in flatten_cascade_rules(absorbed, domains=self.property_domains)
             ]
         else:
             flat_rules = list(style.styling_rules)

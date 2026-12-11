@@ -215,3 +215,31 @@ Roads
     style = Style.from_dict(Converter().cscss_to_csjson(source))
     paints = [layer["paint"] for layer in MaplibreWriter().write(style)["layers"]]
     assert paints == [{"line-color": "red"}]
+
+
+_SCALES = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   stroke: { color: gray; width: 1 px; };
+   [viz.sd < 10000] { stroke: { width: 3 px; }; }
+   [kind = 'a'] { stroke: { color: red; }; }
+}
+"""
+
+
+def test_maplibre_scale_ranges_are_resolved_with_the_rules_that_overlap():
+    style = Style.from_dict(Converter().cscss_to_csjson(_SCALES))
+    layers = MaplibreWriter().write(style)["layers"]
+    drawn = {
+        (
+            layer.get("maxzoom") is not None or layer.get("minzoom") is not None,
+            layer["paint"]["line-color"],
+            layer["paint"]["line-width"],
+        )
+        for layer in layers
+        if ["==", ["get", "kind"], "a"] in layer.get("filter", [])
+    }
+    # kind = 'a' is red at every scale, 3 px wide where the scale rule applies
+    assert {color for _, color, _ in drawn} == {"red"}
+    assert {width for _, _, width in drawn} == {1.0, 3.0}
