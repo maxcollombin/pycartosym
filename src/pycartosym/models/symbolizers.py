@@ -282,6 +282,18 @@ def indexed_element_updates(elements: Any) -> list[dict[str, Any]] | None:
     return None
 
 
+class MarkerPlacement(BaseCartoSymModel):
+    """Where a marker is drawn (``at``); ``[points]`` when absent."""
+
+    at: list[str] | None = Field(
+        None,
+        description=(
+            "Where the marker is drawn: points, vertices, interior, first, "
+            "last, centroids"
+        ),
+    )
+
+
 class Marker(BaseCartoSymModel):
     """Marker symbolizer for points.
 
@@ -317,6 +329,10 @@ class Marker(BaseCartoSymModel):
         if not isinstance(v, list) and v is not None:
             return [v]
         return v
+
+    placement: MarkerPlacement | None = Field(
+        None, description="Where the marker is drawn"
+    )
 
     # Set by the CartoSym-CSS reader for an explicit ``marker: { }``: the empty
     # object is not the same as no marker (it replaces an inherited one with
