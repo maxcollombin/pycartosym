@@ -232,7 +232,7 @@ _STROKE_STYLING_PROPERTIES = {
 _VARIABLE_REF_RE = re.compile(r"@([A-Za-z_][A-Za-z0-9_]*)")
 
 _FILL_PROPERTIES = frozenset(
-    {"alter", "color", "opacity", "hatch", "dotpattern", "stipple", "pattern"}
+    {"alter", "color", "opacity", "hatch", "randomDots", "stipple", "pattern"}
 )
 _STROKE_PROPERTIES = frozenset(
     {
@@ -294,6 +294,25 @@ def _stroke_styling(inner: dict) -> dict:
         elif key == "cap":
             out[key] = value.strip()
     return out
+
+
+def _stipple_value(text: str) -> Any:
+    """A stipple: ``[ #88888888, ... ]`` (32 rows), a name, or an expression."""
+    value = text.strip()
+    if value.startswith("[") and value.endswith("]"):
+        rows: list[Any] = []
+        for item in value[1:-1].split(","):
+            item = item.strip()
+            if item.startswith(("#", "0x", "0X")):
+                rows.append(
+                    int(item.lstrip("#").removeprefix("0x").removeprefix("0X"), 16)
+                )
+            else:
+                rows.append(int(item))
+        return rows
+    if _IDENTIFIER_RE.fullmatch(value):
+        return value  # a stipple name
+    return convert_property_expression(value) or value
 
 
 def _marker_placement(raw: dict | None) -> dict | None:
@@ -605,7 +624,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         E.g. ``fill: {color: gray; opacity: 0.5}``.
 
         *expr_ctx* (the assignment's ANTLR expression context, when
-        available) lets the ``fill`` branch extract ``hatch``/``dotpattern``/
+        available) lets the ``fill`` branch extract ``hatch``/``randomDots``/
         ``stipple``/``pattern`` sub-blocks structurally instead of only the
         flat ``properties`` dict built below.
         """
@@ -679,20 +698,18 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                     symbolizer.fill.color = v
                 elif k == "opacity":
                     symbolizer.fill.opacity = _opacity_value(v)
-                elif k in ("hatch", "dotpattern", "stipple") and expr_ctx is not None:
+                elif k in ("hatch", "randomDots") and expr_ctx is not None:
                     inner = self._extract_top_level_dict_value(expr_ctx, k)
                     if inner is not None:
                         ctx_map = inner.pop("_expr_ctx", {})
                         for field, field_v in inner.items():
-                            if k == "dotpattern" and field == "distance":
-                                inner[field] = self._dot_distance(
-                                    field_v, ctx_map.get(field)
-                                )
-                            else:
-                                inner[field] = _coerce_unit_scalar(
-                                    field_v, ctx_map.get(field)
-                                )
-                        setattr(symbolizer.fill, k, inner)
+                            inner[field] = _coerce_unit_scalar(
+                                field_v, ctx_map.get(field)
+                            )
+                        attr = "random_dots" if k == "randomDots" else k
+                        setattr(symbolizer.fill, attr, inner)
+                elif k == "stipple":
+                    symbolizer.fill.stipple = _stipple_value(v)
                 elif k == "pattern" and expr_ctx is not None:
                     el = self._extract_top_level_named_instance(expr_ctx, "pattern")
                     if el is not None:
@@ -993,21 +1010,6 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 continue
             return cls._extract_anonymous_dict(pa.expression())
         return None
-
-    @classmethod
-    def _dot_distance(cls, text: str, expr_ctx):
-        """A dot pattern ``distance``: a value, an object or an array."""
-        nested = cls._extract_anonymous_dict(expr_ctx)
-        if nested is not None:
-            ctx_map = nested.pop("_expr_ctx", {})
-            return {
-                key: _coerce_unit_scalar(value, ctx_map.get(key))
-                for key, value in nested.items()
-            }
-        stripped = text.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            return [_coerce_unit_scalar(i.strip()) for i in stripped[1:-1].split(",")]
-        return _coerce_unit_scalar(text, expr_ctx)
 
     @classmethod
     def _extract_anonymous_dict(cls, value_expr) -> dict | None:

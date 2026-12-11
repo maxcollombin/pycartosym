@@ -9,11 +9,11 @@ from __future__ import annotations
 from .base import AlterMixin, BaseCartoSymModel, CommentMixin
 from .styles import Metadata, Style, StylingRule
 from .symbolizers import (
-    DotPattern,
     Fill,
     Hatch,
     Label,
     Marker,
+    RandomDots,
     Stipple,
     Stroke,
     StrokeStyling,
@@ -95,6 +95,6 @@ __all__ = [
     "Label",
     "StrokeStyling",
     "Hatch",
-    "DotPattern",
+    "RandomDots",
     "Stipple",
 ]

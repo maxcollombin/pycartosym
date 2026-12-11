@@ -3,7 +3,7 @@
 Covers ``{Point,Line,Polygon,Text,Raster}Symbolizer``.
 
 Scope: vector symbolizers plus basic Part-1 raster/coverage styling
-(channels, color map, shaded relief). ``Fill.hatch/dotpattern/stipple``,
+(channels, color map, shaded relief). ``Fill.hatch/randomDots/stipple``,
 ``Stroke.casing/center``, ``Label.placement``,
 ``Symbolizer.alphaChannel``, ``Symbolizer.opacityMap`` (written only; an
 SLD 1.0.0 ``ColorMap`` reads into them), and
@@ -562,7 +562,7 @@ def _graphic_elements_to_symbolizers(
 
 
 def _raise_if_fill_out_of_scope(fill: Any) -> None:
-    for attr in ("hatch", "dotpattern", "stipple"):
+    for attr in ("hatch", "random_dots", "stipple"):
         if _g(fill, attr) is not None:
             raise NotImplementedError(
                 f"Fill.{attr} has no SLD/SE mapping in this codec"
