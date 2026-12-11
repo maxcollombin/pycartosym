@@ -6,7 +6,6 @@ Each codec provides a reader (format → Style) and a writer (Style → format).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -35,17 +34,7 @@ class CodecReader(ABC):
 
 
 class CodecWriter(ABC):
-    """Abstract writer: converts a Style model into a specific format.
-
-    Attributes:
-    ----------
-    property_domains : Mapping[str, Sequence[Any]] | None
-        The values that properties can take, by name. A writer that has to draw
-        a rendering pass that depends on a property (``viz.pass = 2 * level +
-        1``) needs them to know the passes.
-    """
-
-    property_domains: Mapping[str, Sequence[Any]] | None = None
+    """Abstract writer: converts a Style model into a specific format."""
 
     @abstractmethod
     def write(self, style: Style) -> Any:

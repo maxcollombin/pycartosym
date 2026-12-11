@@ -87,7 +87,6 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ...models.styles import Style, StylingRule
@@ -821,10 +820,7 @@ def _symbol_layer(layer_id: str, text_el: Any, image_el: Any) -> dict[str, Any]:
     }
 
 
-def _flatten_rules(
-    styling_rules: list[StylingRule],
-    domains: Mapping[str, Sequence[Any]] | None = None,
-) -> list[StylingRule]:
+def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
     """Flatten CartoSym nested-rule cascades into independent rules.
 
     MapLibre's ``layers`` is a flat list — unlike ``StylingRule``, it has
@@ -862,7 +858,7 @@ def _flatten_rules(
         # A rule identified only by its layer shorthand (``Roads { ... }``)
         # has no ``name``: its layer id is the ``dataLayer.id`` it selects.
         top_level = True
-        for flat in flatten_cascade_rules(rule_dicts, only=position, domains=domains):
+        for flat in flatten_cascade_rules(rule_dicts, only=position):
             name = flat.get("name")
             if top_level and not name:
                 name = extract_feature_type_name(flat.get("selector"))[0]
@@ -1362,9 +1358,7 @@ class MaplibreWriter(CodecWriter):
                 "Style.$include has no MapLibre mapping in this codec"
             )
         style = style.resolve_variables()  # MapLibre has no variables
-        rules = _order_by_viz_pass(
-            _flatten_rules(style.styling_rules, self.property_domains)
-        )
+        rules = _order_by_viz_pass(_flatten_rules(style.styling_rules))
         layers: list[dict[str, Any]] = []
         for group in _group_stepped_rules(rules):
             combined = _combine_stepped_rules(group) if len(group) > 1 else None
