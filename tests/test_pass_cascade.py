@@ -81,3 +81,28 @@ def test_sld_pass_one_takes_the_sibling_rule_that_selects_the_same_features():
         and rule.find(".//se:SvgParameter[@name='stroke']", _SE) is not None
     ]
     assert widths == ["3"]
+
+
+_NESTED = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   [kind = 'a'] { stroke: { width: 3 px; }; [big = 1] { stroke: { opacity: 0.5; }; } }
+   [lit = 1] { stroke: { width: 7 px; }; }
+   [viz.pass = 1] { stroke: { color: red; }; }
+}
+"""
+
+
+def test_maplibre_pass_one_combines_overlapping_and_nested_sibling_rules():
+    style = Style.from_dict(Converter().cscss_to_csjson(_NESTED))
+    layers = MaplibreWriter().write(style)["layers"]
+    pass_one = [layer for layer in layers if "line-color" in layer["paint"]]
+    paints = sorted(
+        (layer["paint"]["line-width"] if "line-width" in layer["paint"] else 0.0)
+        + layer["paint"].get("line-opacity", 0.0)
+        for layer in pass_one
+    )
+    # none: no width; kind a: 3; kind a and big: 3 + opacity; lit: 7;
+    # kind a and lit: 7 (the later rule wins); all three: 7 + opacity
+    assert paints == [0.0, 3.0, 3.5, 7.0, 7.0, 7.5]

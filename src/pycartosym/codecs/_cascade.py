@@ -168,6 +168,37 @@ def _pass_siblings(
     ]
 
 
+_MAX_PASS_COMPANIONS = 8
+
+
+def _companions(
+    siblings: list[tuple[int, dict[str, Any]]], rule_selector: Any
+) -> list[tuple[tuple[int, ...], Any, dict[str, Any]]]:
+    """The rules, nested ones included, that a pass rule is combined with.
+
+    Each is ``(order, selector, symbolizer)``: the selector is the rule's own
+    one, joined with its parents', and the symbolizer is the rule's own only,
+    because its parent is a companion of its own. The order is the document
+    order. Rules without a symbolizer, or limited to another data layer, add
+    nothing and are left out.
+    """
+    found: list[tuple[tuple[int, ...], Any, dict[str, Any]]] = []
+
+    def visit(rule: dict[str, Any], selector: Any, order: tuple[int, ...]) -> None:
+        sym, nested = _fold_selectorless(rule, rule.get("symbolizer") or {})
+        if sym:
+            found.append((order, selector, sym))
+        for k, child in enumerate(nested):
+            child_sel = child.get("selector")
+            if isinstance(child_sel, dict) and not _uses_sysid(child_sel):
+                visit(child, _and(selector, child_sel), (*order, k))
+
+    for position, sibling in siblings:
+        if _may_overlap(rule_selector, sibling["selector"]):
+            visit(sibling, sibling["selector"], (position,))
+    return found
+
+
 def _pass_variants(
     rule: dict[str, Any],
     parent_selector: Any | None,
@@ -182,38 +213,57 @@ def _pass_variants(
     In a pass, the Symbolizer of a feature results from every rule that selects
     it, not only from the parents of the rule that tests the pass. A rule that
     tests ``viz.pass`` or ``feature.pass`` is therefore drawn once for each
-    sibling rule that can select the same feature, where both apply (the
-    symbolizers merged in document order), and once where none of them does.
-    Siblings that overlap each other are drawn one after the other, as for
-    rules without a pass. The nested rules of a sibling are not merged in.
+    combination of the other rules (their nested rules included) that select
+    the same feature, with the symbolizers merged in document order, and once
+    where none of them does.
     """
     base = [(merged_sel, merged_sym)]
     if not siblings or not _tests_pass(rule.get("selector")):
         return base
+    companions = _companions(siblings, rule.get("selector"))
+    if not companions:
+        return base
+    if len(companions) > _MAX_PASS_COMPANIONS:
+        logger.warning(
+            "A rule testing a pass has %d overlapping sibling rules: only the "
+            "first %d are combined with it.",
+            len(companions),
+            _MAX_PASS_COMPANIONS,
+        )
+        companions = companions[:_MAX_PASS_COMPANIONS]
     own, _ = _fold_selectorless(rule, rule.get("symbolizer") or {})
     variants: list[tuple[Any | None, dict[str, Any]]] = []
-    excluded: list[Any] = []
-    for position, sibling in siblings:
-        if not _may_overlap(rule.get("selector"), sibling["selector"]):
+    orders = {c[0] for c in companions}
+    for mask in range(1, 1 << len(companions)):
+        chosen = [c for i, c in enumerate(companions) if mask >> i & 1]
+        taken = {c[0] for c in chosen}
+        # a nested rule applies only where its parent does
+        if any(len(o) > 1 and o[:-1] in orders and o[:-1] not in taken for o in taken):
             continue
-        excluded.append(sibling["selector"])
-        sibling_sym, _ = _fold_selectorless(sibling, sibling.get("symbolizer") or {})
-        if not sibling_sym:
+        # the selector of a nested rule already holds its parent's
+        leaves = [c for c in chosen if not any(o[:-1] == c[0] for o in taken)]
+        left = [
+            c[1]
+            for c in companions
+            if c[0] not in taken and not (len(c[0]) > 1 and c[0][:-1] not in taken)
+        ]
+        selector = merged_sel
+        for _, sel, _ in leaves:
+            selector = _and(selector, sel)
+        rest = _exclusion(left)
+        if rest is not None:
+            selector = _and(selector, rest)
+        if selector is False:
             continue
-        ordered = sorted([(position, sibling_sym), (index, own)], key=lambda e: e[0])
+        parts = sorted([*((c[0], c[2]) for c in chosen), ((index,), own)])
         sym = parent_sym
-        for _, part in ordered:
+        for _, part in parts:
             sym = _deep_merge(sym, part)
-        selector = _and(merged_sel, sibling["selector"])
-        if selector is not False:
-            variants.append((selector, sym))
-    if not variants:
-        return base
-    rest = _exclusion(excluded)
-    return [
-        *variants,
-        (_and(merged_sel, rest) if rest is not None else merged_sel, merged_sym),
-    ]
+        variants.append((selector, sym))
+    top = [c[1] for c in companions if len(c[0]) == 1 or c[0][:-1] not in orders]
+    rest = _exclusion(top)
+    none_sel = _and(merged_sel, rest) if rest is not None else merged_sel
+    return [*variants, (none_sel, merged_sym)]
 
 
 def _data_layer_ids(expr: Any) -> set[Any]:
