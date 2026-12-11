@@ -77,7 +77,7 @@ def test_unknown_call_and_property_path_as_arguments():
         "op": "concatenate",
         "args": [
             {"op": "myFunc", "args": [{"property": "a"}]},
-            {"property": "x.y"},
+            {"op": ".", "args": [{"property": "x"}, "y"]},
             {"op": "?:", "args": [{"property": "b"}, "c", "d"]},
         ],
     }

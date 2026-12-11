@@ -13,9 +13,10 @@ import re
 
 __all__ = ["expression_to_text", "geojson_to_wkt"]
 
-# A property written bare: dotted plain identifiers, other than the words that
+# A property written bare: a plain identifier, other than the words that
 # CQL2-Text reads as something else (`null` is the literal, `"null"` a property).
-_BARE_PROPERTY = re.compile(r"[^\W\d]\w*(\.[^\W\d]\w*)*")
+# A dot makes it a member access, so a name with a dot is double-quoted.
+_BARE_PROPERTY = re.compile(r"[^\W\d]\w*")
 _RESERVED_WORDS = {
     "null", "true", "false", "and", "or", "not", "like", "in", "is", "between",
 }  # fmt: skip
@@ -202,6 +203,18 @@ def expression_to_text(expr, quote_bare_strings: bool = True) -> str:
         args_str = ", ".join(format_arg(a) for a in args)
         return f"{func_name}({args_str})"
     op = expr.get("op")
+    # Member access and indexing: `a.b`, `a[0]`
+    if op in (".", "[]") and len(expr.get("args", [])) == 2:
+        base, key = expr["args"]
+        base_text = expression_to_text(base)
+        if isinstance(base, dict) and (
+            base.get("op") not in (".", "[]") and "op" in base
+        ):
+            base_text = f"({base_text})"
+        if op == "." and isinstance(key, str):
+            return f"{base_text}.{key}"
+        if op == "[]" and isinstance(key, int) and not isinstance(key, bool):
+            return f"{base_text}[{key}]"
     if op == "!=":  # legacy CS-JSON spelling; CartoSym-CSS only has `<>`
         op = "<>"
     args = expr.get("args", [])
