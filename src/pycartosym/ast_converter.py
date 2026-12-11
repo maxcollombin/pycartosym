@@ -10,6 +10,7 @@ import math
 import re
 from typing import Any
 
+from ._literal import join_adjacent_literals
 from .ast import StyleSheet as AstStyleSheet
 from .ast import StylingRule as AstStylingRule
 from .cql2.to_json import (
@@ -95,6 +96,9 @@ def _character_value(text: str, expr_ctx: Any = None) -> Any:
     t = text.strip()
     if expr_ctx is not None and expr_ctx.getText()[:1] in ("'", '"'):
         return text
+    joined = join_adjacent_literals(t, unescape=False)
+    if joined is not None:
+        return joined
     if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
         return t[1:-1]
     if _IDENTIFIER_RE.match(t):

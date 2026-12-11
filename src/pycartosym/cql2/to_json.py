@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .._literal import join_adjacent_literals
+
 __all__ = [
     "post_process_selector",
     "expression_to_json",
@@ -533,7 +535,8 @@ def convert_antlr_expression(expr_ctx: Any, rule_name: str) -> Any:
         if (text.startswith("'") and text.endswith("'")) or (
             text.startswith('"') and text.endswith('"')
         ):
-            return text[1:-1]
+            joined = join_adjacent_literals(text, unescape=False)
+            return text[1:-1] if joined is None else joined
         return text
 
     # Default: get text and convert as identifier
@@ -628,7 +631,8 @@ def convert_literal_value(value: str | int | float) -> Any:
     if (value.startswith("'") and value.endswith("'")) or (
         value.startswith('"') and value.endswith('"')
     ):
-        return value[1:-1]  # Remove quotes
+        joined = join_adjacent_literals(value, unescape=False)
+        return value[1:-1] if joined is None else joined  # Remove quotes
 
     # Handle hex colors - convert to [r, g, b] array (CS.JSON color schema only accepts
     # arrays, {r,g,b} objects, or web color names – not hex strings)
