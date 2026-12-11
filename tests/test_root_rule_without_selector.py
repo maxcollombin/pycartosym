@@ -72,3 +72,15 @@ def test_a_rule_without_a_selector_after_the_others_overrides_them():
     (rule,) = absorb_root_rules(rules)
     assert rule["symbolizer"]["stroke"] == {"width": {"px": 2.0}, "color": "red"}
     assert rule["nestedRules"][0]["symbolizer"]["stroke"] == {"width": {"px": 2.0}}
+
+
+def test_a_null_after_the_other_rules_unsets_what_they_set():
+    rules = [
+        {
+            "selector": {"op": "=", "args": [{"property": "a"}, 1]},
+            "symbolizer": {"fill": {"color": "red"}, "stroke": {"color": "blue"}},
+        },
+        {"symbolizer": {"fill": None}},
+    ]
+    (rule,) = absorb_root_rules(rules)
+    assert rule["symbolizer"] == {"fill": None, "stroke": {"color": "blue"}}

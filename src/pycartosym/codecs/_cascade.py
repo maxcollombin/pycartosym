@@ -56,26 +56,31 @@ def absorb_root_rules(
     properties are the starting point of the rules that follow it, which
     override them, and override those of the rules that precede it, nested rules
     included. Unless *keep* is set, it is then not a rule of its own (a target
-    that has no rule without a layer, such as MapLibre, needs that). A rule
-    whose properties are all ``null`` (the usual opening
-    ``{ fill: null; stroke: null; }``) sets nothing and stays, as do the rules
-    when none has a selector. Returns *rule_dicts* itself when there is nothing
-    to merge.
+    that has no rule without a layer, such as MapLibre, needs that). A ``null``
+    is a value that unsets what an earlier rule set; the usual opening rule,
+    ``{ fill: null; stroke: null; }``, before every rule with a selector, sets
+    nothing and stays, as do the rules when none has a selector. Returns
+    *rule_dicts* itself when there is nothing to merge.
     """
+    first = next(
+        (i for i, r in enumerate(rule_dicts) if r.get("selector") is not None),
+        len(rule_dicts),
+    )
     bases: list[dict[str, Any] | None] = []
-    for rule in rule_dicts:
-        sym = {
-            key: value
-            for key, value in (rule.get("symbolizer") or {}).items()
-            if value is not None
-        }
+    for position, rule in enumerate(rule_dicts):
+        sym = rule.get("symbolizer") or {}
+        # a ``null`` is a value: it unsets what an earlier rule set, so only an
+        # opening rule made of ``null`` alone is a no-op
+        sets = any(v is not None for v in sym.values()) or (
+            bool(sym) and position > first
+        )
         is_base = (
             rule.get("selector") is None
             and "name" not in rule
             and not rule.get("nestedRules")
-            and bool(sym)
+            and sets
         )
-        bases.append(sym if is_base else None)
+        bases.append(dict(sym) if is_base else None)
     if not any(bases) or not any(
         r.get("selector") is not None for r, b in zip(rule_dicts, bases) if b is None
     ):
