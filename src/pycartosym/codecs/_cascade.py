@@ -35,8 +35,17 @@ _GRAPHIC_CONTAINER_KEYS = ("marker", "label")
 def flatten_cascade_rules(rule_dicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Flatten every cascade in *rule_dicts* (``StylingRule.to_dict()`` shape)."""
     out: list[dict[str, Any]] = []
-    for rd in rule_dicts:
-        out.extend(_flatten(rd, parent_selector=None, parent_sym={}))
+    group = list(enumerate(rule_dicts))
+    for position, rd in group:
+        out.extend(
+            _flatten(
+                rd,
+                parent_selector=None,
+                parent_sym={},
+                index=position,
+                siblings=_pass_siblings(group, position),
+            )
+        )
     return out
 
 
@@ -82,7 +91,14 @@ def _flatten(
     rule: dict[str, Any],
     parent_selector: Any | None,
     parent_sym: dict[str, Any],
+    index: int = 0,
+    siblings: list[tuple[int, dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
+    """Flatten *rule* and its refinements.
+
+    *siblings* are the other rules of the same level, with their position, that
+    a rule testing a pass has to be combined with (see :func:`_pass_variants`).
+    """
     own_sym = rule.get("symbolizer") or {}
     merged_sym, refinements = _fold_selectorless(rule, _deep_merge(parent_sym, own_sym))
     merged_sel = _and(parent_selector, rule.get("selector"))
@@ -91,22 +107,310 @@ def _flatten(
     if merged_sel is True:
         merged_sel = None
 
-    # nothing to exclude from a rule that draws nothing itself
-    excluded = (
-        _exclusion([c.get("selector") for c in refinements]) if merged_sym else None
+    variants = _pass_variants(
+        rule, parent_selector, parent_sym, merged_sel, merged_sym, index, siblings
     )
-    merged_own = _and(merged_sel, excluded) if excluded is not None else merged_sel
+    result: list[dict[str, Any]] = []
+    for variant_sel, variant_sym in variants:
+        # nothing to exclude from a rule that draws nothing itself
+        excluded = (
+            _exclusion([c.get("selector") for c in refinements])
+            if variant_sym
+            else None
+        )
+        own = _and(variant_sel, excluded) if excluded is not None else variant_sel
 
-    node = _carry_name(rule)
-    if merged_own is not None:
-        node["selector"] = merged_own
-    if merged_sym:
-        node["symbolizer"] = merged_sym
-
-    result = [node]
-    for child in refinements:
-        result.extend(_flatten(child, merged_sel, merged_sym))
+        node = _carry_name(rule)
+        if own is not None:
+            node["selector"] = own
+        if variant_sym:
+            node["symbolizer"] = variant_sym
+        result.append(node)
+        group = list(enumerate(refinements))
+        for position, child in group:
+            result.extend(
+                _flatten(
+                    child,
+                    variant_sel,
+                    variant_sym,
+                    position,
+                    _pass_siblings(group, position),
+                )
+            )
     return result
+
+
+def _tests_pass(expr: Any) -> bool:
+    """Whether *expr* (a selector) refers to ``viz.pass`` or ``feature.pass``."""
+    if isinstance(expr, dict):
+        if expr.get("sysId") in ("viz.pass", "feature.pass"):
+            return True
+        return any(_tests_pass(v) for v in expr.values())
+    if isinstance(expr, list):
+        return any(_tests_pass(v) for v in expr)
+    return False
+
+
+def _pass_siblings(
+    group: list[tuple[int, dict[str, Any]]], position: int
+) -> list[tuple[int, dict[str, Any]]]:
+    """The rules of *group* that a pass rule at *position* is combined with.
+
+    Those are the other rules that have a selector which does not refer to a
+    pass nor to another system identifier (a scale is a rule bound, not a filter).
+    """
+    return [
+        (i, rule)
+        for i, rule in group
+        if i != position
+        and isinstance(rule.get("selector"), dict)
+        and not _uses_sysid(rule["selector"])
+    ]
+
+
+_MAX_PASS_STATES = 512
+
+
+def _atoms(selector: Any) -> list[Any]:
+    """The conjuncts of *selector*."""
+    if isinstance(selector, dict) and selector.get("op") == "and":
+        return [atom for arg in selector.get("args", []) for atom in _atoms(arg)]
+    return [selector]
+
+
+def _equality(atom: Any) -> tuple[str, Any] | None:
+    """``(property, literal)`` of a ``property = literal`` atom."""
+    args = atom.get("args") if isinstance(atom, dict) else None
+    if (
+        isinstance(atom, dict)
+        and atom.get("op") == "="
+        and isinstance(args, list)
+        and len(args) == 2
+        and isinstance(args[0], dict)
+        and "property" in args[0]
+        and not isinstance(args[1], (dict, list))
+    ):
+        return str(args[0]["property"]), args[1]
+    return None
+
+
+def _contradicts(applied: list[Any], refused: list[Any]) -> bool:
+    """Whether no feature can match every *applied* and none of the *refused*."""
+    holds = [atom for sel in applied for atom in _atoms(sel)]
+    seen: dict[str, Any] = {}
+    for atom in holds:
+        eq = _equality(atom)
+        if eq is not None:
+            if seen.setdefault(eq[0], eq[1]) != eq[1]:
+                return True
+    return any(all(atom in holds for atom in _atoms(sel)) for sel in refused)
+
+
+def _companions(
+    siblings: list[tuple[int, dict[str, Any]]], rule_selector: Any
+) -> list[tuple[tuple[int, ...], Any, dict[str, Any]]]:
+    """The rules, nested ones included, that a pass rule is combined with.
+
+    Each is ``(order, selector, symbolizer)``: the selector is the rule's own
+    one, joined with its parents', and the symbolizer is the rule's own only,
+    because its parent is a companion of its own. The order is the document
+    order. Rules without a symbolizer, or limited to another data layer, add
+    nothing and are left out.
+    """
+    found: list[tuple[tuple[int, ...], Any, dict[str, Any]]] = []
+
+    def visit(rule: dict[str, Any], selector: Any, order: tuple[int, ...]) -> None:
+        sym, nested = _fold_selectorless(rule, rule.get("symbolizer") or {})
+        if sym:
+            found.append((order, selector, sym))
+        for k, child in enumerate(nested):
+            child_sel = child.get("selector")
+            if isinstance(child_sel, dict) and not _uses_sysid(child_sel):
+                visit(child, _and(selector, child_sel), (*order, k))
+
+    for position, sibling in siblings:
+        if _may_overlap(rule_selector, sibling["selector"]):
+            visit(sibling, sibling["selector"], (position,))
+    return found
+
+
+def _pass_variants(
+    rule: dict[str, Any],
+    parent_selector: Any | None,
+    parent_sym: dict[str, Any],
+    merged_sel: Any | None,
+    merged_sym: dict[str, Any],
+    index: int,
+    siblings: list[tuple[int, dict[str, Any]]] | None,
+) -> list[tuple[Any | None, dict[str, Any]]]:
+    """The (selector, symbolizer) pairs a rule is drawn with.
+
+    In a pass, the Symbolizer of a feature results from every rule that selects
+    it, not only from the parents of the rule that tests the pass. A rule that
+    tests ``viz.pass`` or ``feature.pass`` is therefore drawn once for each
+    combination of the other rules (their nested rules included) that select
+    the same feature, with the symbolizers merged in document order, and once
+    where none of them does.
+    """
+    base = [(merged_sel, merged_sym)]
+    if not siblings or not _tests_pass(rule.get("selector")):
+        return base
+    companions = _companions(siblings, rule.get("selector"))
+    if not companions:
+        return base
+    own, _ = _fold_selectorless(rule, rule.get("symbolizer") or {})
+    # Walk the rules in document order; a state is the rules that apply (their
+    # selectors) and those that do not, with the symbolizer it results in.
+    steps = sorted(
+        [*((c[0], c[1], c[2]) for c in companions), ((index,), None, own)],
+        key=lambda step: step[0],
+    )
+    parents = {c[0][:-1] for c in companions if len(c[0]) > 1}
+    states = [_PassState(None, [], [], frozenset(), parent_sym)]
+    for order, selector, sym in steps:
+        if selector is None:  # the rule itself, always applied
+            states = [s.merged(sym) for s in states]
+            continue
+        applied_to: list[_PassState] = []
+        refused: list[_PassState] = []
+        for state in states:
+            if len(order) > 1 and order[:-1] in state.off:
+                refused.append(state.skipped(order))  # its parent does not apply
+                continue
+            if not _contradicts([*state.applied, selector], state.refused):
+                applied_to.append(state.applying(selector).merged(sym))
+            if not _contradicts(state.applied, [*state.refused, selector]):
+                refused.append(state.refusing(selector, order, order in parents))
+        states = _group([*applied_to, *refused], selector, len(applied_to))
+        if len(states) > _MAX_PASS_STATES:
+            logger.warning(
+                "A rule testing a pass overlaps too many sibling rules: only the "
+                "first %d combinations are drawn.",
+                _MAX_PASS_STATES,
+            )
+            states = states[:_MAX_PASS_STATES]
+    # the selector of the rule is kept out of the disjunctions
+    return [
+        (_and(merged_sel, s.selector), s.sym) for s in states if s.selector is not False
+    ]
+
+
+class _PassState:
+    """A combination of sibling rules that apply, with the symbolizer it gives."""
+
+    __slots__ = ("applied", "off", "refused", "selector", "sym")
+
+    def __init__(
+        self,
+        selector: Any | None,
+        applied: list[Any],
+        refused: list[Any],
+        off: frozenset[tuple[int, ...]],
+        sym: dict[str, Any],
+    ) -> None:
+        self.selector = selector
+        self.applied = applied
+        self.refused = refused
+        self.off = off
+        self.sym = sym
+
+    def merged(self, sym: dict[str, Any]) -> _PassState:
+        return _PassState(
+            self.selector,
+            self.applied,
+            self.refused,
+            self.off,
+            _deep_merge(self.sym, sym),
+        )
+
+    def applying(self, selector: Any) -> _PassState:
+        # the selector of a nested rule holds its parent's: test it once
+        held = [atom for sel in self.applied for atom in _atoms(sel)]
+        new = (
+            self.selector
+            if all(atom in held for atom in _atoms(selector))
+            else _and(self.selector, selector)
+        )
+        return _PassState(
+            new, [*self.applied, selector], self.refused, self.off, self.sym
+        )
+
+    def refusing(
+        self, selector: Any, order: tuple[int, ...], track: bool
+    ) -> _PassState:
+        rest = _exclusion([selector])
+        return _PassState(
+            _and(self.selector, rest) if rest is not None else self.selector,
+            self.applied,
+            [*self.refused, selector],
+            self.off | {order} if track else self.off,
+            self.sym,
+        )
+
+    def skipped(self, order: tuple[int, ...]) -> _PassState:
+        return _PassState(
+            self.selector, self.applied, self.refused, self.off | {order}, self.sym
+        )
+
+
+def _group(states: list[_PassState], selector: Any, n_applied: int) -> list[_PassState]:
+    """Join the states that give the same drawing into one, by a disjunction.
+
+    When the rule that was just applied gives every state the same symbolizer,
+    the states where it applies are exactly the features it selects.
+    """
+    applied, others = states[:n_applied], states[n_applied:]
+    if applied and all(
+        s.sym == applied[0].sym and s.off == applied[0].off for s in applied
+    ):
+        # the applied states partition the features that the rule selects
+        first = applied[0]
+        applied = [_PassState(selector, [selector], [], first.off, first.sym)]
+    out: list[_PassState] = []
+    for state in [*applied, *others]:
+        for k, other in enumerate(out):
+            if other.sym == state.sym and other.off == state.off:
+                out[k] = _PassState(
+                    _or(other.selector, state.selector), [], [], other.off, other.sym
+                )
+                break
+        else:
+            out.append(state)
+    return out
+
+
+def _or(a: Any | None, b: Any | None) -> Any | None:
+    if a is None or b is None:
+        return None
+    return {"op": "or", "args": [a, b]}
+
+
+def _data_layer_ids(expr: Any) -> set[Any]:
+    """The data layers a selector is limited to (``dataLayer.id = 'x'``), if any."""
+    if not isinstance(expr, dict):
+        return set()
+    if expr.get("op") == "and":
+        found: set[Any] = set()
+        for arg in expr.get("args", []):
+            found |= _data_layer_ids(arg)
+        return found
+    args = expr.get("args")
+    if (
+        expr.get("op") == "="
+        and isinstance(args, list)
+        and len(args) == 2
+        and isinstance(args[0], dict)
+        and args[0].get("sysId") == "dataLayer.id"
+        and isinstance(args[1], str)
+    ):
+        return {args[1]}
+    return set()
+
+
+def _may_overlap(a: Any, b: Any) -> bool:
+    """False when two selectors are limited to different data layers."""
+    ids_a, ids_b = _data_layer_ids(a), _data_layer_ids(b)
+    return not (ids_a and ids_b and ids_a.isdisjoint(ids_b))
 
 
 def _uses_sysid(expr: Any) -> bool:
