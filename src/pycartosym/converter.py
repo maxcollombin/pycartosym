@@ -681,14 +681,28 @@ class Converter:
                 "marker.font: not yet written back to CartoSym-CSS "
                 "(no syntax to alter the font of a marker)"
             )
+        placement = getattr(marker, "placement", None)
+        if placement is not None and getattr(marker, "alter", None):
+            raise NotImplementedError(
+                "marker.placement: not yet written back to CartoSym-CSS "
+                "(no syntax to alter the placement of a marker)"
+            )
         font_text = (
             f"{self._font_to_css(font, '                ')}, "
             if font is not None
             else ""
         )
+        if placement is not None:
+            at = ", ".join(getattr(placement, "at", None) or [])
+            placement_text = f"placement: {{{f'at: [ {at} ]' if at else ''}}}"
+        else:
+            placement_text = ""
         if not elements:
-            if font is not None and elements is None:
-                return [f"  marker: {{{font_text.removesuffix(', ')}}};"]
+            if (font is not None or placement is not None) and elements is None:
+                head = ", ".join(
+                    x for x in (font_text.removesuffix(", "), placement_text) if x
+                )
+                return [f"  marker: {{{head}}};"]
             if getattr(marker, "alter", None):
                 if elements is not None:  # alter: true, elements: [] — clear them
                     lines.append("  marker.elements: [];")
@@ -737,7 +751,8 @@ class Converter:
             # Only the elements change: the marker's other members stay as set
             lines.append(f"  marker.elements: {elements_block};")
         else:
-            lines.append(f"  marker: {{{font_text}elements: {elements_block}}};")
+            tail = f", {placement_text}" if placement_text else ""
+            lines.append(f"  marker: {{{font_text}elements: {elements_block}{tail}}};")
         return lines
 
     def _label_to_css(self, label) -> list:

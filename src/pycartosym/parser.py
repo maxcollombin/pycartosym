@@ -296,6 +296,20 @@ def _stroke_styling(inner: dict) -> dict:
     return out
 
 
+def _marker_placement(raw: dict | None) -> dict | None:
+    """A marker's ``placement: { at: [ vertices ] }`` as a dict, or ``None``."""
+    if raw is None:
+        return None
+    placement: dict = {}
+    at = raw.get("at")
+    if at is not None:
+        names = at.strip()
+        if names.startswith("[") and names.endswith("]"):
+            names = names[1:-1]
+        placement["at"] = [name.strip() for name in names.split(",") if name.strip()]
+    return placement
+
+
 def _strip_comments(text: str) -> str:
     """Remove ``//`` and ``/* */`` comments from *text*, outside string literals.
 
@@ -1509,9 +1523,15 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
                 elements = self._extract_elements_from_antlr(expr_ctx)
             # Use the Pydantic Marker model (not the AST dataclass) so that
             # assignment to the Pydantic Symbolizer passes validation.
+            placement = (
+                self._extract_top_level_dict_value(expr_ctx, "placement")
+                if expr_ctx is not None
+                else None
+            )
             symbolizer.marker = ModelMarker(
                 font=self._font_member(expr_ctx, top_level=False),
                 elements=elements if elements else None,
+                placement=_marker_placement(placement),
             )
             return
 

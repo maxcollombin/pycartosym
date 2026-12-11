@@ -1264,6 +1264,8 @@ class AstToPydanticConverter:
                 marker_data["opacity"] = ast_marker.opacity
             if getattr(ast_marker, "font", None) is not None:
                 marker_data["font"] = ast_marker.font
+            if getattr(ast_marker, "placement", None) is not None:
+                marker_data["placement"] = ast_marker.placement
             # Elements — either a list of graphics or an indexed override {index, value}
             if hasattr(ast_marker, "elements") and ast_marker.elements is not None:
                 elements = ast_marker.elements
