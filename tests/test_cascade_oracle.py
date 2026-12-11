@@ -61,20 +61,16 @@ def _symbolizer(rng: random.Random) -> dict[str, Any]:
     return sym
 
 
-def _rule(
-    rng: random.Random, depth: int, in_pass: bool = False, selectorless: bool = False
-) -> dict:
-    # a pass inside a rule that tests another pass is left out
+def _rule(rng: random.Random, depth: int, selectorless: bool = False) -> dict:
     rule: dict[str, Any] = {}
     if not selectorless:
-        rule["selector"] = _selector(rng, not in_pass)
-    in_pass = in_pass or _tests_pass(rule.get("selector"))
+        rule["selector"] = _selector(rng, True)
     sym = _symbolizer(rng)
     if sym:
         rule["symbolizer"] = sym
     if depth < 2:
         children = [
-            _rule(rng, depth + 1, in_pass, selectorless=rng.random() < 0.15)
+            _rule(rng, depth + 1, selectorless=rng.random() < 0.15)
             for _ in range(rng.choice((0, 0, 1, 2)))
         ]
         if children:
@@ -125,49 +121,28 @@ def _fold(rule: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return sym, refinements
 
 
-def _subtree_tests_pass(rule: dict[str, Any]) -> bool:
-    return _tests_pass(rule.get("selector")) or any(
-        _subtree_tests_pass(c) for c in rule.get("nestedRules") or []
-    )
-
-
 def _reference(
     rules: list[dict[str, Any]], feature: dict[str, Any], pass_number: int
-) -> tuple[dict[str, Any], int, bool]:
-    """The symbolizer a feature is drawn with in a pass, ``{}`` if not drawn.
-
-    Also the number of selected rules that test the pass, and whether a rule
-    has two refinements that select the feature, one of them with a rule that
-    tests a pass below it.
-    """
+) -> dict[str, Any]:
+    """The symbolizer a feature is drawn with in a pass, ``{}`` if not drawn."""
     sym: dict[str, Any] = {}
     drawn = False
-    testing = 0
-    overlap = False
 
     def visit(rule: dict[str, Any], inherited: bool) -> None:
-        nonlocal sym, drawn, testing, overlap
+        nonlocal sym, drawn
         selector = rule.get("selector")
         if not _holds(selector, feature, pass_number):
             return
-        own_test = _tests_pass(selector)
-        tests = inherited or own_test
-        testing += own_test
+        tests = inherited or _tests_pass(selector)
         drawn = drawn or tests or pass_number == 0
         rule_sym, refinements = _fold(rule)
         sym = _deep_merge(sym, rule_sym)
-        chosen = [
-            c for c in refinements if _holds(c.get("selector"), feature, pass_number)
-        ]
-        overlap = overlap or (
-            len(chosen) > 1 and any(_subtree_tests_pass(c) for c in refinements)
-        )
         for child in refinements:
             visit(child, tests)
 
     for rule in rules:
         visit(rule, False)
-    return (sym if drawn else {}), testing, overlap
+    return sym if drawn else {}
 
 
 def _flattened(
@@ -188,11 +163,7 @@ def test_flattened_cascade_draws_each_feature_as_the_rules_resolve_it(seed):
     rules = _generate(seed)
     flat = flatten_cascade_rules(rules)
     for feature, pass_number in _FEATURES:
-        expected, testing, overlap = _reference(rules, feature, pass_number)
-        if testing > 1:
-            continue  # each rule that tests the pass is drawn as its own layer
-        if overlap and pass_number == 0:
-            continue  # a refinement with a pass rule below is drawn on its own
+        expected = _reference(rules, feature, pass_number)
         assert _flattened(flat, feature, pass_number) == expected, (
             feature,
             pass_number,

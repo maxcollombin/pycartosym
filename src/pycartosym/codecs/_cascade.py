@@ -39,12 +39,277 @@ def flatten_cascade_rules(
 
     With *only*, the position of one rule, just that rule is flattened; the
     others are still those a rule testing a pass is combined with.
+
+    The rules of one data layer are resolved together when a rule tests a pass
+    or when nested rules can select the same feature (see :func:`_resolve`); the
+    result is written for the first of them. The other rules are flattened one
+    by one.
     """
+    groups: dict[Any, list[tuple[int, dict[str, Any]]]] = {}
+    for position, rd in enumerate(rule_dicts):
+        ids = _data_layer_ids(rd.get("selector"))
+        # the rules that are not limited to a data layer apply together
+        key = next(iter(ids)) if len(ids) == 1 else None
+        groups.setdefault(key, []).append((position, rd))
+    resolved: dict[int, list[dict[str, Any]] | None] = {}
+    for members in groups.values():
+        nodes = _resolve(members)
+        for position, _ in members:
+            resolved[position] = nodes if position == members[0][0] else []
+        if nodes is None:
+            for position, _ in members:
+                resolved[position] = None
     out: list[dict[str, Any]] = []
     for position, rd in enumerate(rule_dicts):
-        if only is None or only == position:
+        if only is not None and only != position:
+            continue
+        nodes = resolved[position]
+        if nodes is None:
             out.extend(_flatten(rd, None, {}, (position,), rule_dicts, ()))
+        else:
+            out.extend(nodes)
     return out
+
+
+_PASS_IDS = {"viz.pass": 1, "feature.pass": 2}
+
+
+def _pass_kind(expr: Any) -> int:
+    """Which passes *expr* tests: 1 for ``viz.pass``, 2 for ``feature.pass``."""
+    if isinstance(expr, dict):
+        sysid = expr.get("sysId")
+        kind = _PASS_IDS.get(sysid, 0) if isinstance(sysid, str) else 0
+        for value in expr.values():
+            kind |= _pass_kind(value)
+        return kind
+    if isinstance(expr, list):
+        kind = 0
+        for value in expr:
+            kind |= _pass_kind(value)
+        return kind
+    return 0
+
+
+def _foreign_sysid(expr: Any) -> bool:
+    """Whether *expr* reads a system identifier that is not a pass."""
+    if isinstance(expr, dict):
+        sysid = expr.get("sysId")
+        if sysid is not None:
+            return sysid not in _PASS_IDS
+        return any(_foreign_sysid(v) for v in expr.values())
+    if isinstance(expr, list):
+        return any(_foreign_sysid(v) for v in expr)
+    return False
+
+
+def _pass_numbers(expr: Any, found: dict[str, set[Any]]) -> None:
+    """Collect the numbers that ``viz.pass`` and ``feature.pass`` are compared to."""
+    if isinstance(expr, dict):
+        args = expr.get("args")
+        if (
+            expr.get("op") == "="
+            and isinstance(args, list)
+            and len(args) == 2
+            and isinstance(args[0], dict)
+            and args[0].get("sysId") in _PASS_IDS
+            and isinstance(args[1], (int, float))
+            and not isinstance(args[1], bool)
+        ):
+            found[args[0]["sysId"]].add(args[1])
+        for value in expr.values():
+            _pass_numbers(value, found)
+    elif isinstance(expr, list):
+        for value in expr:
+            _pass_numbers(value, found)
+
+
+_COMPARE = {
+    "=": lambda a, b: a == b,
+    "<>": lambda a, b: a != b,
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+}
+
+
+def _either(a: Any, b: Any) -> Any:
+    if a is True or b is True:
+        return True
+    if a is False:
+        return b
+    if b is False:
+        return a
+    return {"op": "or", "args": [a, b]}
+
+
+def _subst(expr: Any, numbers: dict[str, Any]) -> Any:
+    """*expr* with the passes set to *numbers*, simplified (``True``/``False``)."""
+    if not isinstance(expr, dict):
+        return expr
+    op = expr.get("op")
+    args = expr.get("args")
+    if op == "and" and isinstance(args, list):
+        out: Any = True
+        for arg in args:
+            out = _and(out, _subst(arg, numbers))
+        return out
+    if op == "or" and isinstance(args, list):
+        out = False
+        for arg in args:
+            out = _either(out, _subst(arg, numbers))
+        return out
+    if op == "not" and isinstance(args, list) and len(args) == 1:
+        inner = _subst(args[0], numbers)
+        if isinstance(inner, bool):
+            return not inner
+        return {"op": "not", "args": [inner]}
+    if (
+        op in _COMPARE
+        and isinstance(args, list)
+        and len(args) == 2
+        and isinstance(args[0], dict)
+        and args[0].get("sysId") in _PASS_IDS
+        and isinstance(args[1], (int, float))
+        and not isinstance(args[1], bool)
+    ):
+        return _COMPARE[op](numbers[args[0]["sysId"]], args[1])
+    return expr
+
+
+def _disjoint(a: Any, b: Any) -> bool:
+    return a is not None and b is not None and _contradicts([a, b], [])
+
+
+def _overlap_inside(rule: dict[str, Any]) -> bool:
+    """Whether two nested rules of *rule*, at any depth, can select a feature."""
+    _, nested = _fold_selectorless(rule, rule.get("symbolizer") or {})
+    drawing = [c for c in nested if _changes_drawing(c)]
+    if any(
+        not _disjoint(a.get("selector"), b.get("selector"))
+        for i, a in enumerate(drawing)
+        for b in drawing[i + 1 :]
+    ):
+        return True
+    return any(_overlap_inside(c) for c in nested)
+
+
+def _resolve(blocks: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]] | None:
+    """Resolve the rules of one data layer, pass by pass, into disjoint drawings.
+
+    The Symbolizer of a feature, in a pass, results from every rule that selects
+    it, merged in document order, and a pass other than 0 draws only the
+    features that a rule testing it selects. Every pass is known (0 and the
+    numbers ``viz.pass`` and ``feature.pass`` are compared to), so a selector is
+    evaluated for each: what is left is a walk over the rules for the properties
+    of the feature, which gives the selectors of the layers to draw, each with
+    the pass it belongs to. Returns ``None`` when the rules do not need it (no
+    rule tests a pass, no nested rules overlap), or cannot have it: a selector
+    that reads another system identifier, such as a scale, or compares a pass to
+    something else than a number.
+    """
+    steps: list[tuple[tuple[int, ...], Any, dict[str, Any], int]] = []
+    foreign = False
+
+    def visit(rule: dict[str, Any], acc: Any, order: tuple[int, ...]) -> None:
+        nonlocal foreign
+        selector = rule.get("selector")
+        foreign = foreign or _foreign_sysid(selector)
+        acc = _and(acc, selector)
+        if acc is False:
+            return
+        if acc is True:
+            acc = None
+        sym, nested = _fold_selectorless(rule, rule.get("symbolizer") or {})
+        tests = _pass_kind(acc)
+        if sym or tests:
+            steps.append((order, acc, sym, tests))
+        for k, child in enumerate(nested):
+            visit(child, acc, (*order, k))
+
+    layer: Any | None = None
+    for position, rule in blocks:
+        top = rule.get("selector")
+        if isinstance(top, dict):
+            layer = layer or _and(
+                None,
+                next(
+                    (a for a in _atoms(top) if _data_layer_ids(a)),
+                    None,
+                ),
+            )
+            top = _without_layer(top)
+        shell = {**rule, "selector": top}
+        visit(shell, None, (position,))
+    if foreign:
+        return None
+    needs = any(step[3] for step in steps) or any(
+        _overlap_inside(rule) for _, rule in blocks
+    )
+    if not needs and len(blocks) > 1:
+        tops = [
+            _without_layer(r.get("selector"))
+            for _, r in blocks
+            if r.get("symbolizer") or r.get("nestedRules")
+        ]
+        needs = any(
+            not _disjoint(a, b) for i, a in enumerate(tops) for b in tops[i + 1 :]
+        )
+    if not needs:
+        return None
+
+    numbers: dict[str, set[Any]] = {_VIZ: {0}, _FEAT: {0}}
+    for _, selector, _, _ in steps:
+        _pass_numbers(selector, numbers)
+    # a style that compares feature.pass keeps the test, for a target to map it
+    feature_passes = numbers[_FEAT] != {0} or any(
+        _pass_kind(selector) & 2 for _, selector, _, _ in steps
+    )
+    # the rule itself, for the layer it names (a target leaves it out if empty)
+    head: dict[str, Any] = _carry_name(blocks[0][1])
+    if layer is not None:
+        head["selector"] = layer
+    out: list[dict[str, Any]] = [head]
+    for viz in sorted(numbers[_VIZ]):
+        for feat in sorted(numbers[_FEAT]):
+            at = {_VIZ: viz, _FEAT: feat}
+            walk: list[tuple[tuple[int, ...], Any, dict[str, Any], int]] = []
+            for order, selector, sym, tests in steps:
+                evaluated = _subst(selector, at) if selector is not None else None
+                if _pass_kind(evaluated):
+                    return None  # a pass compared to something else than a number
+                if evaluated is False:
+                    continue
+                walk.append(
+                    (order, None if evaluated is True else evaluated, sym, tests)
+                )
+            for state in _walk(walk, [], {}):
+                if (
+                    state.selector is False
+                    or not state.sym
+                    or (viz != 0 and not state.tests & 1)
+                    or (feat != 0 and not state.tests & 2)
+                ):
+                    continue
+                selector = _and(layer, state.selector)
+                if viz != 0:
+                    selector = _and(selector, _pass_test(_VIZ, viz))
+                if feature_passes:
+                    selector = _and(selector, _pass_test(_FEAT, feat))
+                node: dict[str, Any] = {}
+                if selector is not None:
+                    node["selector"] = selector
+                node["symbolizer"] = state.sym
+                out.append(node)
+    return out
+
+
+_VIZ = "viz.pass"
+_FEAT = "feature.pass"
+
+
+def _pass_test(sysid: str, number: Any) -> dict[str, Any]:
+    return {"op": "=", "args": [{"sysId": sysid}, number]}
 
 
 def absorb_root_rules(
@@ -468,7 +733,7 @@ def _pass_variants(
 
 
 def _walk(
-    steps: list[tuple[tuple[int, ...], Any, dict[str, Any]]],
+    steps: list[tuple[Any, ...]],
     seed: list[Any],
     start: dict[str, Any],
 ) -> list[_PassState]:
@@ -479,9 +744,11 @@ def _walk(
     """
     parents = {c[0][:-1] for c in steps if len(c[0]) > 1}
     states = [_PassState(None, seed, [], frozenset(), start)]
-    for order, selector, sym in steps:
+    for step in steps:
+        order, selector, sym = step[0], step[1], step[2]
+        tests = step[3] if len(step) > 3 else 0
         if selector is None:  # a rule that always applies
-            states = [s.merged(sym) for s in states]
+            states = [s.merged(sym, tests) for s in states]
             continue
         applied_to: list[_PassState] = []
         refused: list[_PassState] = []
@@ -490,7 +757,7 @@ def _walk(
                 refused.append(state.skipped(order))  # its parent does not apply
                 continue
             if not _contradicts([*state.applied, selector], state.refused):
-                applied_to.append(state.applying(selector).merged(sym))
+                applied_to.append(state.applying(selector).merged(sym, tests))
             if not _contradicts(state.applied, [*state.refused, selector]):
                 refused.append(state.refusing(selector, order, order in parents))
         states = _group([*applied_to, *refused], selector, len(applied_to))
@@ -505,9 +772,13 @@ def _walk(
 
 
 class _PassState:
-    """A combination of sibling rules that apply, with the symbolizer it gives."""
+    """A combination of sibling rules that apply, with the symbolizer it gives.
 
-    __slots__ = ("applied", "off", "refused", "selector", "sym")
+    *tests* tells which passes the rules that apply test: 1 for ``viz.pass``, 2
+    for ``feature.pass``.
+    """
+
+    __slots__ = ("applied", "off", "refused", "selector", "sym", "tests")
 
     def __init__(
         self,
@@ -516,20 +787,23 @@ class _PassState:
         refused: list[Any],
         off: frozenset[tuple[int, ...]],
         sym: dict[str, Any],
+        tests: int = 0,
     ) -> None:
         self.selector = selector
         self.applied = applied
         self.refused = refused
         self.off = off
         self.sym = sym
+        self.tests = tests
 
-    def merged(self, sym: dict[str, Any]) -> _PassState:
+    def merged(self, sym: dict[str, Any], tests: int = 0) -> _PassState:
         return _PassState(
             self.selector,
             self.applied,
             self.refused,
             self.off,
             _deep_merge(self.sym, sym),
+            self.tests | tests,
         )
 
     def applying(self, selector: Any) -> _PassState:
@@ -541,7 +815,12 @@ class _PassState:
             else _and(self.selector, selector)
         )
         return _PassState(
-            new, [*self.applied, selector], self.refused, self.off, self.sym
+            new,
+            [*self.applied, selector],
+            self.refused,
+            self.off,
+            self.sym,
+            self.tests,
         )
 
     def refusing(
@@ -554,11 +833,24 @@ class _PassState:
             [*self.refused, selector],
             self.off | {order} if track else self.off,
             self.sym,
+            self.tests,
         )
 
     def skipped(self, order: tuple[int, ...]) -> _PassState:
         return _PassState(
-            self.selector, self.applied, self.refused, self.off | {order}, self.sym
+            self.selector,
+            self.applied,
+            self.refused,
+            self.off | {order},
+            self.sym,
+            self.tests,
+        )
+
+    def same_drawing(self, other: _PassState) -> bool:
+        return (
+            self.sym == other.sym
+            and self.off == other.off
+            and self.tests == other.tests
         )
 
 
@@ -569,18 +861,23 @@ def _group(states: list[_PassState], selector: Any, n_applied: int) -> list[_Pas
     the states where it applies are exactly the features it selects.
     """
     applied, others = states[:n_applied], states[n_applied:]
-    if applied and all(
-        s.sym == applied[0].sym and s.off == applied[0].off for s in applied
-    ):
+    if applied and all(applied[0].same_drawing(s) for s in applied):
         # the applied states partition the features that the rule selects
         first = applied[0]
-        applied = [_PassState(selector, [selector], [], first.off, first.sym)]
+        applied = [
+            _PassState(selector, [selector], [], first.off, first.sym, first.tests)
+        ]
     out: list[_PassState] = []
     for state in [*applied, *others]:
         for k, other in enumerate(out):
-            if other.sym == state.sym and other.off == state.off:
+            if other.same_drawing(state):
                 out[k] = _PassState(
-                    _or(other.selector, state.selector), [], [], other.off, other.sym
+                    _or(other.selector, state.selector),
+                    [],
+                    [],
+                    other.off,
+                    other.sym,
+                    other.tests,
                 )
                 break
         else:

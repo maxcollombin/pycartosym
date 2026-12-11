@@ -174,3 +174,44 @@ def test_maplibre_two_refinements_that_overlap_are_resolved_together():
         {"fill-color": "green"},
         {"line-color": "red", "line-width": 1.0},
     ]
+
+
+_SAME_PASS = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   stroke: { color: gray; width: 1 px; };
+   [viz.pass = 1 and kind = 'a'] { stroke: { color: red; }; }
+   [viz.pass = 1 and size > 1] { stroke: { width: 5 px; }; }
+}
+"""
+
+
+def test_maplibre_two_rules_that_test_the_same_pass_are_resolved_together():
+    style = Style.from_dict(Converter().cscss_to_csjson(_SAME_PASS))
+    layers = MaplibreWriter().write(style)["layers"]
+    # one layer per drawing: no feature is drawn by two of them
+    both = [
+        layer["paint"]
+        for layer in layers
+        if ["==", ["get", "kind"], "a"] in layer.get("filter", [])
+        and [">", ["get", "size"], 1] in layer.get("filter", [])
+    ]
+    assert both == [{"line-color": "red", "line-width": 5.0}]
+
+
+def test_a_pass_inside_a_rule_that_tests_another_pass_is_written():
+    source = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   [viz.pass = 1]
+   {
+      stroke: { color: red; };
+      [viz.pass = 2] { stroke: { width: 4 px; }; }
+   }
+}
+"""
+    style = Style.from_dict(Converter().cscss_to_csjson(source))
+    paints = [layer["paint"] for layer in MaplibreWriter().write(style)["layers"]]
+    assert paints == [{"line-color": "red"}]
