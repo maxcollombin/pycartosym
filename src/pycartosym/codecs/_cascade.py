@@ -32,13 +32,18 @@ logger = logging.getLogger(__name__)
 _GRAPHIC_CONTAINER_KEYS = ("marker", "label")
 
 
-def flatten_cascade_rules(rule_dicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Flatten every cascade in *rule_dicts* (``StylingRule.to_dict()`` shape)."""
+def flatten_cascade_rules(
+    rule_dicts: list[dict[str, Any]], only: int | None = None
+) -> list[dict[str, Any]]:
+    """Flatten every cascade in *rule_dicts* (``StylingRule.to_dict()`` shape).
+
+    With *only*, the position of one rule, just that rule is flattened; the
+    others are still those a rule testing a pass is combined with.
+    """
     out: list[dict[str, Any]] = []
     for position, rd in enumerate(rule_dicts):
-        out.extend(
-            _flatten(rd, None, {}, (position,), rule_dicts, ()),
-        )
+        if only is None or only == position:
+            out.extend(_flatten(rd, None, {}, (position,), rule_dicts, ()))
     return out
 
 
@@ -238,8 +243,17 @@ def _companions(
             isinstance(selector, dict) and not _other_sysid(selector)
         ):
             if _may_overlap(merged_sel, selector):
-                visit(top, selector, (position,))
+                visit(top, _without_layer(selector), (position,))
     return found
+
+
+def _without_layer(selector: Any) -> Any | None:
+    """*selector* without its ``dataLayer.id`` conjuncts, which a pass rule holds."""
+    rest: Any | None = None
+    for atom in _atoms(selector):
+        if not _data_layer_ids(atom):
+            rest = _and(rest, atom)
+    return rest
 
 
 def _other_sysid(expr: Any) -> bool:
