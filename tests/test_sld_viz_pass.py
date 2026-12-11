@@ -84,8 +84,8 @@ def test_a_rule_without_a_pass_applies_in_pass_zero_only():
     style = Style.from_dict(
         {
             "stylingRules": [
-                {"selector": _pass(1), "symbolizer": _stroke("white", 4)},
                 {"symbolizer": _stroke("gray", 7)},
+                {"selector": _pass(1), "symbolizer": _stroke("white", 4)},
             ]
         }
     )

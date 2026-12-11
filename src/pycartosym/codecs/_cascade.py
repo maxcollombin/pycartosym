@@ -52,43 +52,67 @@ def absorb_root_rules(
 ) -> list[dict[str, Any]]:
     """Merge the selector-less rules at the root of a style sheet into the others.
 
-    A rule without a selector applies to every feature: its properties are the
-    starting point of each other rule, which overrides them. Unless *keep* is
-    set, it is then not a rule of its own (a target that has no rule without a
-    layer, such as MapLibre, needs that). A rule whose properties are all ``null`` (the
-    usual opening ``{ fill: null; stroke: null; }``) sets nothing and stays, as
-    do the rules when none has a selector. Returns *rule_dicts* itself when
-    there is nothing to merge.
+    A rule without a selector applies to every feature, in document order: its
+    properties are the starting point of the rules that follow it, which
+    override them, and override those of the rules that precede it, nested rules
+    included. Unless *keep* is set, it is then not a rule of its own (a target
+    that has no rule without a layer, such as MapLibre, needs that). A rule
+    whose properties are all ``null`` (the usual opening
+    ``{ fill: null; stroke: null; }``) sets nothing and stays, as do the rules
+    when none has a selector. Returns *rule_dicts* itself when there is nothing
+    to merge.
     """
-    base: dict[str, Any] = {}
-    others: list[dict[str, Any]] = []
+    bases: list[dict[str, Any] | None] = []
     for rule in rule_dicts:
         sym = {
             key: value
             for key, value in (rule.get("symbolizer") or {}).items()
             if value is not None
         }
-        if (
+        is_base = (
             rule.get("selector") is None
             and "name" not in rule
             and not rule.get("nestedRules")
-            and sym
-        ):
-            base = _deep_merge(base, sym)
-            if keep:
-                others.append(rule)
-        else:
-            others.append(rule)
-    if not base or not any(r.get("selector") is not None for r in others):
-        return rule_dicts
-    return [
-        (
-            {**r, "symbolizer": _deep_merge(base, r.get("symbolizer") or {})}
-            if r.get("selector") is not None
-            else r
+            and bool(sym)
         )
-        for r in others
-    ]
+        bases.append(sym if is_base else None)
+    if not any(bases) or not any(
+        r.get("selector") is not None for r, b in zip(rule_dicts, bases) if b is None
+    ):
+        return rule_dicts
+    out: list[dict[str, Any]] = []
+    for position, rule in enumerate(rule_dicts):
+        if bases[position] is not None:
+            if keep:
+                out.append(rule)
+            continue
+        if rule.get("selector") is None:
+            out.append(rule)
+            continue
+        before: dict[str, Any] = {}
+        after: dict[str, Any] = {}
+        for k, base in enumerate(bases):
+            if base is not None:
+                if k < position:
+                    before = _deep_merge(before, base)
+                else:
+                    after = _deep_merge(after, base)
+        merged = {
+            **rule,
+            "symbolizer": _deep_merge(before, rule.get("symbolizer") or {}),
+        }
+        out.append(_override(merged, after) if after else merged)
+    return out
+
+
+def _override(rule: dict[str, Any], sym: dict[str, Any]) -> dict[str, Any]:
+    """*rule* with *sym* merged over its symbolizer and its nested rules'."""
+    out = {**rule, "symbolizer": _deep_merge(rule.get("symbolizer") or {}, sym)}
+    if rule.get("nestedRules"):
+        out["nestedRules"] = [
+            _override(c, sym) if c.get("symbolizer") else c for c in rule["nestedRules"]
+        ]
+    return out
 
 
 def _and(a: Any | None, b: Any | None) -> Any | None:

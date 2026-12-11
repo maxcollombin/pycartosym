@@ -53,3 +53,22 @@ def test_a_rule_that_sets_only_null_is_left_alone():
 def test_rules_without_any_selector_are_left_alone():
     rules = [{"symbolizer": {"stroke": {"width": {"px": 2.0}}}}]
     assert absorb_root_rules(rules) is rules
+
+
+def test_a_rule_without_a_selector_after_the_others_overrides_them():
+    rules = [
+        {
+            "selector": {"op": "=", "args": [{"property": "a"}, 1]},
+            "symbolizer": {"stroke": {"width": {"px": 5.0}, "color": "red"}},
+            "nestedRules": [
+                {
+                    "selector": {"op": "=", "args": [{"property": "b"}, 1]},
+                    "symbolizer": {"stroke": {"width": {"px": 6.0}}},
+                }
+            ],
+        },
+        {"symbolizer": {"stroke": {"width": {"px": 2.0}}}},
+    ]
+    (rule,) = absorb_root_rules(rules)
+    assert rule["symbolizer"]["stroke"] == {"width": {"px": 2.0}, "color": "red"}
+    assert rule["nestedRules"][0]["symbolizer"]["stroke"] == {"width": {"px": 2.0}}
