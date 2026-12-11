@@ -124,3 +124,26 @@ def test_maplibre_pass_one_combines_more_than_eight_overlapping_rules():
         0.0,
         *map(float, range(1, 13)),
     ]
+
+
+_TWO_BLOCKS = """
+{ fill: null; stroke: null; marker: null; }
+Roads { [kind = 'a'] { stroke: { width: 3 px; }; } }
+Roads { [viz.pass = 1] { stroke: { color: red; }; } }
+"""
+
+
+def test_a_pass_rule_takes_the_rules_of_another_block_of_the_same_layer():
+    style = Style.from_dict(Converter().cscss_to_csjson(_TWO_BLOCKS))
+    layers = MaplibreWriter().write(style)["layers"]
+    assert [lyr["paint"] for lyr in layers[-2:]] == [
+        {"line-color": "red", "line-width": 3.0},
+        {"line-color": "red"},
+    ]
+    root = etree.fromstring(SldWriter().write(style).encode("utf-8"))
+    widths = [
+        p.text
+        for p in root.findall(".//se:SvgParameter", _SE)
+        if p.get("name") == "stroke-width"
+    ]
+    assert widths == ["3", "3"]

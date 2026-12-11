@@ -847,13 +847,14 @@ def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
         return list(styling_rules)
 
     out: list[StylingRule] = []
-    for rule in styling_rules:
+    rule_dicts = [rule.to_dict() for rule in styling_rules]
+    for position, rule in enumerate(styling_rules):
         current_name: str | None = None
         counter = 0
         # A rule identified only by its layer shorthand (``Roads { ... }``)
         # has no ``name``: its layer id is the ``dataLayer.id`` it selects.
         top_level = True
-        for flat in flatten_cascade_rules([rule.to_dict()]):
+        for flat in flatten_cascade_rules(rule_dicts, only=position):
             name = flat.get("name")
             if top_level and not name:
                 name = extract_feature_type_name(flat.get("selector"))[0]

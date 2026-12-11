@@ -1,0 +1,1 @@
+MapLibre and SLD/SE: a rule that tests `viz.pass` or `feature.pass` merges the rules of the whole style sheet that select the same feature, and its own nested rules, in document order; a nested rule that sets nothing is no longer drawn over another nested rule.
