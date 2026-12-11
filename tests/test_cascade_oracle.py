@@ -125,13 +125,20 @@ def _fold(rule: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return sym, refinements
 
 
+def _subtree_tests_pass(rule: dict[str, Any]) -> bool:
+    return _tests_pass(rule.get("selector")) or any(
+        _subtree_tests_pass(c) for c in rule.get("nestedRules") or []
+    )
+
+
 def _reference(
     rules: list[dict[str, Any]], feature: dict[str, Any], pass_number: int
 ) -> tuple[dict[str, Any], int, bool]:
     """The symbolizer a feature is drawn with in a pass, ``{}`` if not drawn.
 
     Also the number of selected rules that test the pass, and whether a rule
-    has two refinements that select the feature.
+    has two refinements that select the feature, one of them with a rule that
+    tests a pass below it.
     """
     sym: dict[str, Any] = {}
     drawn = False
@@ -149,9 +156,11 @@ def _reference(
         drawn = drawn or tests or pass_number == 0
         rule_sym, refinements = _fold(rule)
         sym = _deep_merge(sym, rule_sym)
+        chosen = [
+            c for c in refinements if _holds(c.get("selector"), feature, pass_number)
+        ]
         overlap = overlap or (
-            sum(_holds(c.get("selector"), feature, pass_number) for c in refinements)
-            > 1
+            len(chosen) > 1 and any(_subtree_tests_pass(c) for c in refinements)
         )
         for child in refinements:
             visit(child, tests)
@@ -183,7 +192,7 @@ def test_flattened_cascade_draws_each_feature_as_the_rules_resolve_it(seed):
         if testing > 1:
             continue  # each rule that tests the pass is drawn as its own layer
         if overlap and pass_number == 0:
-            continue  # refinements that overlap are drawn one over the other
+            continue  # a refinement with a pass rule below is drawn on its own
         assert _flattened(flat, feature, pass_number) == expected, (
             feature,
             pass_number,
