@@ -43,6 +43,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+from .._literal import join_adjacent_literals
 from ..grammar.generated import CartoSymCSSGrammar as _G
 from . import vocab as _v
 from .model import (
@@ -525,7 +526,10 @@ class ExpressionParser:
 
         # Handle string literals
         if original_text.startswith("'") and original_text.endswith("'"):
-            return StringExpression(value=original_text[1:-1])
+            joined = join_adjacent_literals(original_text, unescape=False)
+            return StringExpression(
+                value=original_text[1:-1] if joined is None else joined
+            )
         # A double-quoted token is a quoted identifier (CQL2), keep its quotes
         # so the JSON writer can tell it from a character literal.
         if len(original_text) > 1 and original_text[0] == original_text[-1] == '"':
@@ -818,6 +822,9 @@ class ExpressionParser:
     def _parse_string(ctx) -> StringExpression:
         """Parse string literal."""
         text = ctx.getText()
+        joined = join_adjacent_literals(text, unescape=False)
+        if joined is not None:
+            return StringExpression(value=joined)
         # Remove quotes
         if text.startswith('"') and text.endswith('"'):
             text = text[1:-1]
@@ -897,7 +904,10 @@ class ExpressionParser:
 
         # Handle string literals
         if text.startswith("'") and text.endswith("'"):
-            result: Any = StringExpression(value=text[1:-1])
+            joined = join_adjacent_literals(text, unescape=False)
+            result: Any = StringExpression(
+                value=text[1:-1] if joined is None else joined
+            )
             return result
         if len(text) > 1 and text[0] == text[-1] == '"':
             result = IdentifierExpression(name=text)

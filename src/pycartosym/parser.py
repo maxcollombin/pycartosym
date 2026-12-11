@@ -24,6 +24,7 @@ from pycartosym.models.symbolizers import Symbolizer as ModelSymbolizer
 from pycartosym.models.types import json_unit
 from pycartosym.models.value_expressions import VariableRef
 
+from ._literal import join_adjacent_literals
 from .ast import Metadata, StyleSheet, StylingRule, StylingRuleList
 from .ast import PropertyAssignment as AstPropertyAssignment
 from .ast_converter import (
@@ -852,6 +853,9 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             return ""
         text = _source_text(expr_ctx)
         # Strip CSCSS string-literal quotes (single or double)
+        joined = join_adjacent_literals(text, unescape=False)
+        if joined is not None:
+            return joined
         if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
             text = text[1:-1]
         return text
@@ -1071,15 +1075,15 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         if ctx.IDENTIFIER() and ctx.CHARACTER_LITERAL():
             key = ctx.IDENTIFIER().getText()
             # Remove the outer quotes of the character literal
-            value = ctx.CHARACTER_LITERAL().getText()[1:-1]
+            token = ctx.CHARACTER_LITERAL().getText()
+            value = join_adjacent_literals(token, unescape=False) or token[1:-1]
             # Handle multiline string continuation: '...\n'\n          '...' pattern
             # ANTLR captures adjacent string literals as one token; remove the
             # internal closing/opening quote pair (apostrophe + whitespace + apostrophe)
             import re as _re_meta
 
-            # Adjacent literals ('a' 'b') are separated by whitespace; a quote
-            # with nothing between them is an escaped quote ('it''s', 'it\'s').
-            value = _re_meta.sub(r"'\s+'", " ", value)
+            # Adjacent literals ('a' 'b') were joined with nothing added above; a
+            # quote with nothing between them is an escaped quote ('it''s').
             value = value.replace("''", "'").replace("\\'", "'")
             # Decode \n and \t escape sequences into real newline/tab chars
             value = value.replace("\\n", "\n").replace("\\t", "\t")
