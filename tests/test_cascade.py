@@ -226,7 +226,11 @@ class TestParentExcludesItsRefinements:
 
     def test_several_refinements_are_excluded_together(self):
         flat = flatten_cascade_rules([self._rule(self._A, self._B)])
-        (parent,) = [r for r in flat if r["symbolizer"]["stroke"]["color"] == "black"]
+        (parent,) = [
+            r
+            for r in flat
+            if r.get("symbolizer", {}).get("stroke", {}).get("color") == "black"
+        ]
         assert parent["selector"] == {
             "op": "and",
             "args": [
@@ -237,7 +241,11 @@ class TestParentExcludesItsRefinements:
 
     def test_overlapping_refinements_are_drawn_once_where_they_overlap(self):
         flat = flatten_cascade_rules([self._rule(self._A, self._B)])
-        whites = [r for r in flat if r["symbolizer"]["stroke"]["color"] == "white"]
+        whites = [
+            r
+            for r in flat
+            if r.get("symbolizer", {}).get("stroke", {}).get("color") == "white"
+        ]
         assert len(whites) == 1
         assert whites[0]["selector"] == {
             "op": "or",

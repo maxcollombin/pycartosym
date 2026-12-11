@@ -13,15 +13,20 @@ from typing import Any
 
 import pytest
 
+from pycartosym.codecs import _cascade as cascade
 from pycartosym.codecs._cascade import _deep_merge, flatten_cascade_rules
 
 _KIND = ("a", "b", "c")
+_LEVEL = (0, 1, 2)
 _SIZE = (1, 2, 3)
-_PASSES = (0, 1, 2)
+_PASSES = (0, 1, 2, 3, 5)
+_SCALES = (500, 2000, 8000)
 _COLORS = ("red", "green", "blue")
 _FEATURES = [
-    ({"kind": kind, "size": size}, p)
-    for kind, size, p in itertools.product(_KIND, _SIZE, _PASSES)
+    ({"kind": kind, "size": size, "level": level}, (p, scale))
+    for kind, size, level, p, scale in itertools.product(
+        _KIND, _SIZE, _LEVEL, _PASSES, _SCALES
+    )
 ]
 
 
@@ -32,8 +37,18 @@ def _eq(sort: str, value: Any) -> dict[str, Any]:
 
 
 def _atom(rng: random.Random, allow_pass: bool) -> dict[str, Any]:
-    kinds = ["kind", "kind", "size", "gt"] + (["pass"] if allow_pass else [])
+    kinds = ["kind", "kind", "size", "gt", "scale"] + (["pass"] if allow_pass else [])
     sort = rng.choice(kinds)
+    if sort == "scale":
+        op = rng.choice(("<", ">=", "<=", ">"))
+        return {"op": op, "args": [{"sysId": "viz.sd"}, rng.choice((1000, 5000))]}
+    if sort == "pass" and rng.random() < 0.2:
+        # the pass depends on a property: 1, 3 or 5
+        formula = {
+            "op": "+",
+            "args": [{"op": "*", "args": [2, {"property": "level"}]}, 1],
+        }
+        return {"op": "=", "args": [{"sysId": "viz.pass"}, formula]}
     if sort == "pass":
         return _eq("pass", rng.choice((1, 2)))
     if sort == "kind":
@@ -61,20 +76,16 @@ def _symbolizer(rng: random.Random) -> dict[str, Any]:
     return sym
 
 
-def _rule(
-    rng: random.Random, depth: int, in_pass: bool = False, selectorless: bool = False
-) -> dict:
-    # a pass inside a rule that tests another pass is left out
+def _rule(rng: random.Random, depth: int, selectorless: bool = False) -> dict:
     rule: dict[str, Any] = {}
     if not selectorless:
-        rule["selector"] = _selector(rng, not in_pass)
-    in_pass = in_pass or _tests_pass(rule.get("selector"))
+        rule["selector"] = _selector(rng, True)
     sym = _symbolizer(rng)
     if sym:
         rule["symbolizer"] = sym
     if depth < 2:
         children = [
-            _rule(rng, depth + 1, in_pass, selectorless=rng.random() < 0.15)
+            _rule(rng, depth + 1, selectorless=rng.random() < 0.15)
             for _ in range(rng.choice((0, 0, 1, 2)))
         ]
         if children:
@@ -87,20 +98,34 @@ def _generate(seed: int) -> list[dict[str, Any]]:
     return [_rule(rng, 0) for _ in range(rng.randint(1, 4))]
 
 
-def _holds(expr: Any, feature: dict[str, Any], pass_number: int) -> bool:
+_OPS = {
+    "=": lambda a, b: a == b,
+    ">": lambda a, b: a > b,
+    "<": lambda a, b: a < b,
+    ">=": lambda a, b: a >= b,
+    "<=": lambda a, b: a <= b,
+}
+
+
+def _holds(expr: Any, feature: dict[str, Any], context: tuple[int, int]) -> bool:
     """Evaluate a selector built from the shapes above."""
     if expr is None:
         return True
     op = expr["op"]
     if op == "and":
-        return all(_holds(a, feature, pass_number) for a in expr["args"])
+        return all(_holds(a, feature, context) for a in expr["args"])
     if op == "or":
-        return any(_holds(a, feature, pass_number) for a in expr["args"])
+        return any(_holds(a, feature, context) for a in expr["args"])
     if op == "not":
-        return not _holds(expr["args"][0], feature, pass_number)
+        return not _holds(expr["args"][0], feature, context)
     left, right = expr["args"]
-    value = pass_number if "sysId" in left else feature[left["property"]]
-    return value == right if op == "=" else value > right
+    if isinstance(right, dict):
+        right = 2 * feature["level"] + 1  # the pass formula of the generator
+    if "sysId" in left:
+        value = context[0] if left["sysId"] == "viz.pass" else context[1]
+    else:
+        value = feature[left["property"]]
+    return bool(_OPS[op](value, right))
 
 
 def _tests_pass(expr: Any) -> bool:
@@ -125,75 +150,87 @@ def _fold(rule: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return sym, refinements
 
 
-def _subtree_tests_pass(rule: dict[str, Any]) -> bool:
-    return _tests_pass(rule.get("selector")) or any(
-        _subtree_tests_pass(c) for c in rule.get("nestedRules") or []
-    )
-
-
 def _reference(
-    rules: list[dict[str, Any]], feature: dict[str, Any], pass_number: int
-) -> tuple[dict[str, Any], int, bool]:
-    """The symbolizer a feature is drawn with in a pass, ``{}`` if not drawn.
-
-    Also the number of selected rules that test the pass, and whether a rule
-    has two refinements that select the feature, one of them with a rule that
-    tests a pass below it.
-    """
+    rules: list[dict[str, Any]], feature: dict[str, Any], context: tuple[int, int]
+) -> dict[str, Any]:
+    """The symbolizer a feature is drawn with in a pass, ``{}`` if not drawn."""
     sym: dict[str, Any] = {}
     drawn = False
-    testing = 0
-    overlap = False
 
     def visit(rule: dict[str, Any], inherited: bool) -> None:
-        nonlocal sym, drawn, testing, overlap
+        nonlocal sym, drawn
         selector = rule.get("selector")
-        if not _holds(selector, feature, pass_number):
+        if not _holds(selector, feature, context):
             return
-        own_test = _tests_pass(selector)
-        tests = inherited or own_test
-        testing += own_test
-        drawn = drawn or tests or pass_number == 0
+        tests = inherited or _tests_pass(selector)
+        drawn = drawn or tests or context[0] == 0
         rule_sym, refinements = _fold(rule)
         sym = _deep_merge(sym, rule_sym)
-        chosen = [
-            c for c in refinements if _holds(c.get("selector"), feature, pass_number)
-        ]
-        overlap = overlap or (
-            len(chosen) > 1 and any(_subtree_tests_pass(c) for c in refinements)
-        )
         for child in refinements:
             visit(child, tests)
 
     for rule in rules:
         visit(rule, False)
-    return (sym if drawn else {}), testing, overlap
+    return sym if drawn else {}
 
 
 def _flattened(
-    flat: list[dict[str, Any]], feature: dict[str, Any], pass_number: int
+    flat: list[dict[str, Any]], feature: dict[str, Any], context: tuple[int, int]
 ) -> dict[str, Any]:
     sym: dict[str, Any] = {}
     for rule in flat:
         selector = rule.get("selector")
-        if not _holds(selector, feature, pass_number):
+        if not _holds(selector, feature, context):
             continue
-        if pass_number == 0 or _tests_pass(selector):
+        if context[0] == 0 or _tests_pass(selector):
             sym = _deep_merge(sym, rule.get("symbolizer") or {})
     return sym
 
 
-@pytest.mark.parametrize("seed", range(2000))
+@pytest.mark.parametrize("seed", range(1000))
 def test_flattened_cascade_draws_each_feature_as_the_rules_resolve_it(seed):
     rules = _generate(seed)
-    flat = flatten_cascade_rules(rules)
-    for feature, pass_number in _FEATURES:
-        expected, testing, overlap = _reference(rules, feature, pass_number)
-        if testing > 1:
-            continue  # each rule that tests the pass is drawn as its own layer
-        if overlap and pass_number == 0:
-            continue  # a refinement with a pass rule below is drawn on its own
-        assert _flattened(flat, feature, pass_number) == expected, (
+    flat = flatten_cascade_rules(rules, domains={"level": _LEVEL})
+    for feature, context in _FEATURES:
+        expected = _reference(rules, feature, context)
+        assert _flattened(flat, feature, context) == expected, (
             feature,
-            pass_number,
+            context,
         )
+
+
+def test_rules_that_set_different_parts_do_not_multiply_their_combinations(
+    monkeypatch,
+):
+    monkeypatch.setattr(cascade, "_MAX_PASS_STATES", 10)
+    rules = [
+        {
+            "selector": _eq("kind", "a"),
+            "symbolizer": {"stroke": {"color": "red"}, "fill": {"color": "red"}},
+        }
+    ]
+    for name, value in (("size", 1), ("size", 2), ("size", 3)):
+        rules.append(
+            {
+                "selector": {"op": ">", "args": [{"property": name}, value]},
+                "symbolizer": {"stroke": {"width": {"px": float(value)}}},
+            }
+        )
+    for color in ("green", "blue", "red"):
+        rules.append(
+            {
+                "selector": {
+                    "op": "=",
+                    "args": [{"property": "kind"}, color[0]],
+                },
+                "symbolizer": {"fill": {"color": color}},
+            }
+        )
+    rules.append(
+        {"selector": _eq("pass", 1), "symbolizer": {"stroke": {"color": "gray"}}}
+    )
+    flat = flatten_cascade_rules(rules, domains={"level": _LEVEL})
+    for feature, context in _FEATURES:
+        assert _flattened(flat, feature, context) == _reference(
+            rules, feature, context
+        ), (feature, context)
