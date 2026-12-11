@@ -21,7 +21,7 @@ from collections import OrderedDict
 from lxml import etree
 
 from ...models.styles import Style, StylingRule
-from .._cascade import flatten_cascade_rules
+from .._cascade import absorb_root_rules, flatten_cascade_rules
 from ..base import CodecWriter
 from ._conditional import split_conditionals
 from ._dialect import SE_1_1_0, SldDialect
@@ -120,12 +120,13 @@ class SldWriter(CodecWriter):
         # independent rules before grouping — SE 1.1.0 has no cascade.
         # Selector-less nestedRules stay nested and keep their OGC "else"
         # meaning.
-        if any(r.nested_rules for r in style.styling_rules):
+        rule_dicts = [r.to_dict() for r in style.styling_rules]
+        absorbed = absorb_root_rules(rule_dicts, keep=True)
+        if absorbed is not rule_dicts or any(
+            r.nested_rules for r in style.styling_rules
+        ):
             flat_rules = [
-                StylingRule.from_dict(d)
-                for d in flatten_cascade_rules(
-                    [r.to_dict() for r in style.styling_rules]
-                )
+                StylingRule.from_dict(d) for d in flatten_cascade_rules(absorbed)
             ]
         else:
             flat_rules = list(style.styling_rules)

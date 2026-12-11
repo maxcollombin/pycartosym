@@ -47,6 +47,50 @@ def flatten_cascade_rules(
     return out
 
 
+def absorb_root_rules(
+    rule_dicts: list[dict[str, Any]], keep: bool = False
+) -> list[dict[str, Any]]:
+    """Merge the selector-less rules at the root of a style sheet into the others.
+
+    A rule without a selector applies to every feature: its properties are the
+    starting point of each other rule, which overrides them. Unless *keep* is
+    set, it is then not a rule of its own (a target that has no rule without a
+    layer, such as MapLibre, needs that). A rule whose properties are all ``null`` (the
+    usual opening ``{ fill: null; stroke: null; }``) sets nothing and stays, as
+    do the rules when none has a selector. Returns *rule_dicts* itself when
+    there is nothing to merge.
+    """
+    base: dict[str, Any] = {}
+    others: list[dict[str, Any]] = []
+    for rule in rule_dicts:
+        sym = {
+            key: value
+            for key, value in (rule.get("symbolizer") or {}).items()
+            if value is not None
+        }
+        if (
+            rule.get("selector") is None
+            and "name" not in rule
+            and not rule.get("nestedRules")
+            and sym
+        ):
+            base = _deep_merge(base, sym)
+            if keep:
+                others.append(rule)
+        else:
+            others.append(rule)
+    if not base or not any(r.get("selector") is not None for r in others):
+        return rule_dicts
+    return [
+        (
+            {**r, "symbolizer": _deep_merge(base, r.get("symbolizer") or {})}
+            if r.get("selector") is not None
+            else r
+        )
+        for r in others
+    ]
+
+
 def _and(a: Any | None, b: Any | None) -> Any | None:
     # a boolean selector: ``true`` selects everything, ``false`` nothing
     if a is False or b is False:

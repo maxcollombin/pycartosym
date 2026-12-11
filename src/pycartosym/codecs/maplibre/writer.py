@@ -96,7 +96,7 @@ from ...models.value_expressions import (
     PropertyRef,
     SystemIdentifier,
 )
-from .._cascade import flatten_cascade_rules
+from .._cascade import absorb_root_rules, flatten_cascade_rules
 from .._selector import extract_feature_type_name, extract_visualization_pass
 from ..base import CodecWriter
 from . import _raster
@@ -843,11 +843,15 @@ def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
         for rule in styling_rules
         if rule.selector is not False
     ]
+    rule_dicts = [rule.to_dict() for rule in styling_rules]
+    absorbed = absorb_root_rules(rule_dicts)
+    if absorbed is not rule_dicts:
+        rule_dicts = absorbed
+        styling_rules = [StylingRule.from_dict(d) for d in absorbed]
     if not any(rule.nested_rules for rule in styling_rules):
         return list(styling_rules)
 
     out: list[StylingRule] = []
-    rule_dicts = [rule.to_dict() for rule in styling_rules]
     for position, rule in enumerate(styling_rules):
         current_name: str | None = None
         counter = 0
