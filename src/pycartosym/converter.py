@@ -1353,31 +1353,14 @@ class Converter:
             return str(v.value)
         return str(v)
 
-    def _format_dot_distance(self, distance) -> str:
-        """Format a dot pattern distance (a value, an object or an array)."""
-        if isinstance(distance, list):
-            return "[" + ", ".join(self._format_unit_value(d) for d in distance) + "]"
-        horizontal = (
-            distance.get("horizontal")
-            if isinstance(distance, dict)
-            else getattr(distance, "horizontal", None)
-        )
-        if horizontal is not None or hasattr(distance, "vertical"):
-            vertical = (
-                distance.get("vertical")
-                if isinstance(distance, dict)
-                else getattr(distance, "vertical", None)
-            )
-            parts = [
-                f"{name}: {self._format_unit_value(v)}"
-                for name, v in (("horizontal", horizontal), ("vertical", vertical))
-                if v is not None
-            ]
-            return "{" + "; ".join(parts) + "}"
-        return self._format_unit_value(distance)
+    def _format_stipple(self, stipple) -> str:
+        """A stipple: its name, or its 32 rows as ``[ #88888888, ... ]``."""
+        if isinstance(stipple, list):
+            return "[" + ", ".join(f"#{row:08X}" for row in stipple) + "]"
+        return self._format_value(stipple)
 
     def _fill_pattern_block(self, obj, field_formatters: dict) -> str:
-        """Render a Hatch/DotPattern/Stipple sub-object as a ``{...}`` block."""
+        """Render a Hatch/RandomDots sub-object as a ``{...}`` block."""
 
         def _get(o, k):
             return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
@@ -1394,7 +1377,7 @@ class Converter:
 
         Raises:
             NotImplementedError: If a pattern field (``hatch``/
-                ``dotpattern``/``stipple``/``pattern``) is combined with
+                ``randomDots``/``stipple``/``pattern``) is combined with
                 ``alter`` — there is no ``fill.hatch: ...`` dot-notation
                 grammar syntax, only the compound ``fill: {...}`` block
                 form used below (same restriction color/opacity already
@@ -1408,14 +1391,14 @@ class Converter:
         opacity = getattr(fill, "opacity", None)
         is_alter = getattr(fill, "alter", None)
         hatch = _get(fill, "hatch")
-        dotpattern = _get(fill, "dotpattern")
+        random_dots = _get(fill, "random_dots")
         stipple = _get(fill, "stipple")
         pattern = _get(fill, "pattern")
 
         if is_alter:
             for value, name in (
                 (hatch, "hatch"),
-                (dotpattern, "dotpattern"),
+                (random_dots, "randomDots"),
                 (stipple, "stipple"),
                 (pattern, "pattern"),
             ):
@@ -1448,16 +1431,13 @@ class Converter:
                 },
             )
             parts.append(f"hatch: {block}")
-        if dotpattern is not None:
+        if random_dots is not None:
             block = self._fill_pattern_block(
-                dotpattern, {"distance": self._format_dot_distance}
+                random_dots, {"density": self._format_value}
             )
-            parts.append(f"dotpattern: {block}")
+            parts.append(f"randomDots: {block}")
         if stipple is not None:
-            block = self._fill_pattern_block(
-                stipple, {"ratio": self._format_unit_value}
-            )
-            parts.append(f"stipple: {block}")
+            parts.append(f"stipple: {self._format_stipple(stipple)}")
         if pattern is not None:
             parts.append(f"pattern: {self._graphic_element_to_css_block(pattern)}")
 

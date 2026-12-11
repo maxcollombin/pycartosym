@@ -546,19 +546,28 @@ class TestMetadataParsing:
             "distance": {"px": 5.0},
         }
 
-    def test_fill_dotpattern_writeback_roundtrips(self):
-        """fill.dotpattern survives CS-JSON -> CartoSym-CSS -> CS-JSON."""
-        css, fill = self._fill_pattern_roundtrip(
-            {"dotpattern": {"distance": {"px": 3.0}}}
-        )
-        assert "dotpattern:" in css
-        assert fill["dotpattern"] == {"distance": {"px": 3.0}}
+    def test_fill_random_dots_writeback_roundtrips(self):
+        """fill.randomDots survives CS-JSON -> CartoSym-CSS -> CS-JSON."""
+        css, fill = self._fill_pattern_roundtrip({"randomDots": {"density": 0.3}})
+        assert "randomDots:" in css
+        assert fill["randomDots"] == {"density": 0.3}
 
-    def test_fill_stipple_writeback_roundtrips(self):
-        """fill.stipple survives CS-JSON -> CartoSym-CSS -> CS-JSON."""
-        css, fill = self._fill_pattern_roundtrip({"stipple": {"ratio": 0.5}})
+    @pytest.mark.parametrize(
+        "stipple",
+        ["faint", "veryHeavy", [0x88888888, 0, 0, 0] * 8],
+    )
+    def test_fill_stipple_writeback_roundtrips(self, stipple):
+        """fill.stipple (a name or a bitmask) survives the round trip."""
+        css, fill = self._fill_pattern_roundtrip({"stipple": stipple})
         assert "stipple:" in css
-        assert fill["stipple"] == {"ratio": 0.5}
+        assert fill["stipple"] == stipple
+
+    @pytest.mark.parametrize("stipple", ["pale", [1, 2, 3], [2**32] * 32, {"ratio": 1}])
+    def test_a_stipple_that_is_not_a_bitmask_or_a_name_is_rejected(self, stipple):
+        with pytest.raises(ValueError):
+            Style.from_dict(
+                {"stylingRules": [{"symbolizer": {"fill": {"stipple": stipple}}}]}
+            )
 
     def test_fill_pattern_graphic_writeback_roundtrips(self):
         """fill.pattern (a full graphic, e.g. Dot) survives the round trip."""

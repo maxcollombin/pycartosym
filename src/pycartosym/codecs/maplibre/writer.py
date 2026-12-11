@@ -298,7 +298,7 @@ def _fill_layer(layer_id: str, fill: Any, inline_stroke: Any) -> dict[str, Any]:
     its own line layer is filtered out by the caller
     (:func:`_rule_to_layers`) before reaching here.
     """
-    for attr in ("hatch", "dotpattern", "stipple"):
+    for attr in ("hatch", "random_dots", "stipple"):
         if getattr(fill, attr, None) is not None:
             raise NotImplementedError(
                 f"fill.{attr} has no MapLibre mapping in this codec"
@@ -367,7 +367,7 @@ def _background_layer(layer_id: str, fill: Any, stroke: Any) -> dict[str, Any]:
     type. Unlike ``fill``, a ``background`` layer has no ``source`` and
     no outline.
     """
-    for attr in ("pattern", "hatch", "dotpattern", "stipple"):
+    for attr in ("pattern", "hatch", "random_dots", "stipple"):
         if getattr(fill, attr, None) is not None:
             raise NotImplementedError(
                 f"fill.{attr} has no MapLibre mapping in this codec"

@@ -9,6 +9,7 @@ import re
 from typing import Annotated, Any
 
 from pydantic import (
+    AfterValidator,
     AliasChoices,
     ConfigDict,
     Field,
@@ -115,8 +116,10 @@ class Fill(BaseCartoSymModel, AlterMixin):
     # Pattern fills
     pattern: Graphic | None = Field(None, description="Fill pattern graphic")
     hatch: Hatch | None = Field(None, description="Hatch pattern")
-    dotpattern: DotPattern | None = Field(None, description="Dot pattern")
-    stipple: Stipple | None = Field(None, description="Stipple pattern")
+    random_dots: RandomDots | None = Field(
+        None, alias="randomDots", description="Density random dot fill"
+    )
+    stipple: Stipple | None = Field(None, description="Stipple bitmask or name")
 
 
 class Hatch(BaseCartoSymModel, AlterMixin):
@@ -136,49 +139,39 @@ class Hatch(BaseCartoSymModel, AlterMixin):
     )
 
 
-class DotDistance(BaseCartoSymModel):
-    """Horizontal and vertical distance between the dots of a dot pattern."""
+class RandomDots(BaseCartoSymModel, AlterMixin):
+    """Density random dot fill: dots placed at random over the area."""
 
-    horizontal: FlexibleSize | None = Field(None, description="Horizontal distance")
-    vertical: FlexibleSize | None = Field(None, description="Vertical distance")
-
-    validate_distances = field_validator("horizontal", "vertical", mode="before")(
-        _validate_flexible_unit
+    density: Any | None = Field(
+        None, description="Fraction of the area covered by the dots (0 to 1)"
     )
 
 
-def _validate_dot_distance(cls, v):
-    """Coerce ``{unit: value}`` on a distance, or on each item of an array."""
+STIPPLE_NAMES = ("faint", "light", "medium", "dense", "heavy", "veryHeavy")
+
+
+def _validate_stipple(v: Any) -> Any:
+    """A stipple: 32 rows of a 32 x 32 bitmask, a name or an expression."""
+    if isinstance(v, str) and v in STIPPLE_NAMES:
+        return v
     if isinstance(v, list):
-        return [parse_flexible_unit_value(item) for item in v]
-    return parse_flexible_unit_value(v)
-
-
-class DotPattern(BaseCartoSymModel, AlterMixin):
-    """Dot pattern for fills.
-
-    ``distance`` is one value (both directions), a ``{horizontal, vertical}``
-    object or an ``[horizontal, vertical]`` array, as the JSON schema allows.
-    """
-
-    distance: (
-        FlexibleSize
-        | DotDistance
-        | Annotated[list[FlexibleSize], Field(min_length=2, max_length=2)]
-        | None
-    ) = Field(None, description="Distance between dots")
-
-    validate_distance = field_validator("distance", mode="before")(
-        _validate_dot_distance
+        if len(v) != 32 or not all(
+            isinstance(row, int) and not isinstance(row, bool) and 0 <= row < 2**32
+            for row in v
+        ):
+            raise ValueError(
+                "a stipple bitmask is 32 integers between 0 and 4294967295"
+            )
+        return v
+    if isinstance(v, dict) and ("op" in v or "property" in v or "sysId" in v):
+        return v  # an expression
+    raise ValueError(
+        f"a stipple is a bitmask of 32 integers or one of {', '.join(STIPPLE_NAMES)}"
     )
 
 
-class Stipple(BaseCartoSymModel, AlterMixin):
-    """Stipple pattern for fills."""
-
-    ratio: Any | None = Field(
-        None, description="Stipple ratio (temporary - will be numericExpression)"
-    )
+# A stipple: the 32 rows of a 32 x 32 bitmask, a name, or an expression.
+Stipple = Annotated[Any, AfterValidator(_validate_stipple)]
 
 
 class StrokeStyling(BaseCartoSymModel, AlterMixin):

@@ -41,19 +41,33 @@ def _validator() -> Any:
     return Draft202012Validator(schema)
 
 
-def _id(case: dict[str, Any]) -> str:
-    return f"{case['set']}: {case['name']}"
-
-
-@pytest.mark.parametrize("case", _VALID, ids=_id)
-def test_models_read_a_valid_document(case):
-    Style.from_dict(case["document"])
-
-
 # Valid in the exported cases, rejected by the current schema of the standard
 # (an element update is an array, not a lone object): drop the entry when the
 # cases are exported again.
 _OUTDATED = {"other: clause 16 elements index example"}
+# Valid in the exported cases, no longer read by the models (a dotpattern is no
+# longer defined): drop the entries when the cases are exported again.
+_OUTDATED_MODELS = {
+    "other: dotpattern distance object",
+    "other: dotpattern distance property",
+    "other: dotpattern distance array",
+}
+
+
+def _id(case: dict[str, Any]) -> str:
+    return f"{case['set']}: {case['name']}"
+
+
+def _expect_readable(case: dict[str, Any]) -> Any:
+    marks = []
+    if _id(case) in _OUTDATED_MODELS:
+        marks.append(pytest.mark.xfail(strict=True, reason="outdated exported case"))
+    return pytest.param(case, id=_id(case), marks=marks)
+
+
+@pytest.mark.parametrize("case", [_expect_readable(c) for c in _VALID])
+def test_models_read_a_valid_document(case):
+    Style.from_dict(case["document"])
 
 
 def _expect_valid(case: dict[str, Any]) -> Any:
