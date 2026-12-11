@@ -9,6 +9,7 @@ than from here directly.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 __all__ = [
@@ -117,6 +118,11 @@ def post_process_selector(selector: Any) -> Any:
         unit = _unit_of(selector)
         if unit is not None and isinstance(unit[1], dict):
             return {unit[0]: post_process_selector(unit[1])}
+        if selector.get("op") in (".", "[]") and len(selector.get("args", [])) == 2:
+            # Member access and indexing: the member name and the index are
+            # not expressions, only the first argument is.
+            base, member = selector["args"]
+            return {**selector, "args": [post_process_selector(base), member]}
         if "op" in selector and "args" in selector:
             # Post-process arguments recursively
             processed_args: list = []
@@ -329,8 +335,7 @@ def expression_to_json(expression: Any) -> Any:
         full_property = get_full_property(expression)
         if _is_system_name(full_property):
             return {"sysId": full_property}
-        else:
-            return {"property": full_property}
+        return _path_expression(full_property) or {"property": full_property}
 
     # Handle CQL2 TemporalLiteral (DATE/TIMESTAMP/INTERVAL from expression parser)
     if hasattr(expression, "temporal_type"):
@@ -535,19 +540,42 @@ def convert_antlr_expression(expr_ctx: Any, rule_name: str) -> Any:
     return convert_identifier(expr_ctx.getText())
 
 
+_PATH = re.compile(r"([^\W\d]\w*)((?:\.[^\W\d]\w*|\[\d+\])+)")
+_PATH_STEP = re.compile(r"\.([^\W\d]\w*)|\[(\d+)\]")
+
+
+def _path_expression(name: str) -> dict[str, Any] | None:
+    """A member access / indexing path (``a[0].b``) as ``.`` and ``[]`` operations.
+
+    Returns ``None`` when *name* is not such a path.
+    """
+    match = _PATH.fullmatch(name)
+    if match is None:
+        return None
+    node: dict[str, Any] = {"property": match.group(1)}
+    for step in _PATH_STEP.finditer(match.group(2)):
+        if step.group(1) is not None:
+            node = {"op": ".", "args": [node, step.group(1)]}
+        else:
+            node = {"op": "[]", "args": [node, int(step.group(2))]}
+    return node
+
+
 def convert_identifier(name: str) -> Any:
     """Convert an identifier to a JSON selector part, mapping system properties."""
     # `@name` is a reference to a style variable
     if name.startswith("@") and name[1:].isidentifier():
         return {"$ref": f"#/$variables/{name[1:]}"}
+    # A double-quoted name is one property, whatever characters it has
+    if len(name) >= 2 and name[0] == name[-1] == '"':
+        return {"property": name[1:-1].replace('""', '"')}
 
     # No operator - determine property type
-    if "." in name:
+    if "." in name or "[" in name:
         if _is_system_name(name):
             mapped_prop = _map_system_property(name)
             return {"sysId": mapped_prop}
-        else:
-            return {"property": name}
+        return _path_expression(name) or {"property": name}
     else:
         if name in ["validDate", "FunctionCode", "FunctionTitle"]:
             return {"property": name}

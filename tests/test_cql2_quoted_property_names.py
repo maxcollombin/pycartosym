@@ -20,9 +20,15 @@ def test_a_property_that_is_not_an_identifier_is_quoted(name):
     assert cql2.to_cql2_text({"property": name}) == f'"{name}"'
 
 
-@pytest.mark.parametrize("name", ["height", "viz.date", "café", "a_1.b"])
+@pytest.mark.parametrize("name", ["height", "café", "a_1"])
 def test_a_plain_property_stays_bare(name):
     assert cql2.to_cql2_text({"property": name}) == name
+
+
+@pytest.mark.parametrize("name", ["viz.date", "a_1.b", "a.b.c"])
+def test_a_property_name_with_a_dot_is_quoted(name):
+    # an unquoted `a.b` is a member access: this is one property
+    assert cql2.to_cql2_text({"property": name}) == f'"{name}"'
 
 
 @pytest.mark.parametrize(

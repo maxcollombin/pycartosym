@@ -224,7 +224,10 @@ def test_boolean_and_null_literals(convert_selector):
 def test_member_access_chain(convert_selector):
     sel = convert_selector("a.b.c = 1")
     assert sel["op"] == "="
-    assert sel["args"][0] == {"property": "a.b.c"}
+    assert sel["args"][0] == {
+        "op": ".",
+        "args": [{"op": ".", "args": [{"property": "a"}, "b"]}, "c"],
+    }
 
 
 def test_parenthesised_groups(convert_selector):
