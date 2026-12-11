@@ -106,3 +106,21 @@ def test_maplibre_pass_one_combines_overlapping_and_nested_sibling_rules():
     # none: no width; kind a: 3; kind a and big: 3 + opacity; lit: 7;
     # kind a and lit: 7 (the later rule wins); all three: 7 + opacity
     assert paints == [0.0, 3.0, 3.5, 7.0, 7.0, 7.5]
+
+
+def test_maplibre_pass_one_combines_more_than_eight_overlapping_rules():
+    rules = "\n".join(
+        f"   [p{i} = 1] {{ stroke: {{ width: {i + 1} px; }}; }}" for i in range(12)
+    )
+    source = (
+        "{ fill: null; stroke: null; marker: null; }\n"
+        f"Roads {{\n{rules}\n   [viz.pass = 1] {{ stroke: {{ color: red; }}; }}\n}}"
+    )
+    style = Style.from_dict(Converter().cscss_to_csjson(source))
+    layers = MaplibreWriter().write(style)["layers"]
+    red = [layer for layer in layers if "line-color" in layer["paint"]]
+    # the last rule that applies gives the width: 12 widths, and none
+    assert sorted(layer["paint"].get("line-width", 0.0) for layer in red) == [
+        0.0,
+        *map(float, range(1, 13)),
+    ]
