@@ -7,7 +7,6 @@ and ``cartosym validate``; ``parse`` is a deprecated alias of ``validate``.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import logging
 import os
@@ -243,43 +242,12 @@ def _add_convert_arguments(parser: argparse.ArgumentParser) -> None:
         "validator (needs Node.js)",
     )
     parser.add_argument(
-        "--domain",
-        action="append",
-        default=[],
-        metavar="NAME=V1,V2,...",
-        type=_parse_domain,
-        help="The values a property can take, for a rendering pass that depends "
-        "on it ([viz.pass = 2 * level + 1] needs 'level'); repeat for each "
-        "property",
-    )
-    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit with status 6 when the conversion reports a warning (a value "
         "dropped or not converted); the output is still written",
     )
     parser.set_defaults(func=convert_command)
-
-
-def _parse_domain(text: str) -> tuple[str, list[bool | int | float | str]]:
-    """Read ``name=v1,v2``: the values are numbers, true/false or text."""
-    name, separator, values = text.partition("=")
-    if not name or not separator or not values:
-        raise argparse.ArgumentTypeError(f"expected NAME=V1,V2,... not '{text}'")
-    parsed: list[bool | int | float | str] = []
-    for value in values.split(","):
-        if value in ("true", "false"):
-            parsed.append(value == "true")
-            continue
-        for kind in (int, float):
-            try:
-                parsed.append(kind(value))
-                break
-            except ValueError:
-                continue
-        else:
-            parsed.append(value)
-    return name, parsed
 
 
 def _create_parser() -> argparse.ArgumentParser:
@@ -621,9 +589,7 @@ def _convert_file(
     if args.strict:
         logging.getLogger().addHandler(warnings)
     try:
-        output_str = _run_conversion(
-            converter, source, from_format, to_format, dict(args.domain)
-        )
+        output_str = _run_conversion(converter, source, from_format, to_format)
     except CartoSymSyntaxError as e:
         _report_syntax_errors(
             input_path, e.error_tuples or [], source.read_text(encoding="utf-8")
@@ -681,11 +647,7 @@ class _UnsupportedConversion(Exception):
 
 
 def _run_conversion(
-    converter: Converter,
-    source: Path,
-    from_format: str,
-    to_format: str,
-    domains: dict[str, list[bool | int | float | str]] | None = None,
+    converter: Converter, source: Path, from_format: str, to_format: str
 ) -> str:
     """Run the conversion and return the serialised output as a string."""
     if from_format == "cscss" and to_format == "csjson":
@@ -707,9 +669,7 @@ def _run_conversion(
         style = converter.parser.parse_file_to_pydantic(source)
     else:
         style = src_codec.read(source)
-    writer = copy.copy(dst_codec.writer)
-    writer.property_domains = domains or None
-    result = writer.write(style)
+    result = dst_codec.write(style)
     if isinstance(result, dict):
         return json.dumps(result, indent=2, ensure_ascii=False)
     return str(result)
