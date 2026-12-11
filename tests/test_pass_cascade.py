@@ -147,3 +147,30 @@ def test_a_pass_rule_takes_the_rules_of_another_block_of_the_same_layer():
         if p.get("name") == "stroke-width"
     ]
     assert widths == ["3", "3"]
+
+
+_OVERLAPPING = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   fill: { color: blue; };
+   stroke: { color: gray; width: 1 px; };
+   [size > 1] { fill: { color: green; }; }
+   [kind = 'a'] { stroke: { color: red; }; }
+}
+"""
+
+
+def test_maplibre_two_refinements_that_overlap_are_resolved_together():
+    style = Style.from_dict(Converter().cscss_to_csjson(_OVERLAPPING))
+    layers = MaplibreWriter().write(style)["layers"]
+    both = [
+        layer["paint"]
+        for layer in layers
+        if layer["filter"]
+        == ["all", [">", ["get", "size"], 1], ["==", ["get", "kind"], "a"]]
+    ]
+    assert both == [
+        {"fill-color": "green"},
+        {"line-color": "red", "line-width": 1.0},
+    ]

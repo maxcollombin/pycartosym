@@ -183,37 +183,81 @@ def _flatten(
     variants, absorbed = _pass_variants(
         rule, refinements, merged_sel, merged_sym, path, root, chain
     )
+    # the position of a refinement is its position among all of them
+    positions = {id(c): k for k, c in enumerate(refinements)}
     refinements = [
         c for c in refinements if id(c) not in absorbed and _changes_drawing(c)
     ]
+    overlapping = [] if _tests_pass(rule.get("selector")) else _overlapping(refinements)
+    taken = {id(c) for c in overlapping}
+    refinements = [c for c in refinements if id(c) not in taken]
     result: list[dict[str, Any]] = []
     for variant_sel, variant_sym in variants:
-        # nothing to exclude from a rule that draws nothing itself
-        excluded = (
-            _exclusion([c.get("selector") for c in refinements])
-            if variant_sym
-            else None
-        )
-        own = _and(variant_sel, excluded) if excluded is not None else variant_sel
+        if overlapping:
+            drawings = _refinement_variants(overlapping, variant_sel, variant_sym, path)
+        else:
+            drawings = [(variant_sel, variant_sym)]
+        for k, (draw_sel, draw_sym) in enumerate(drawings):
+            # nothing to exclude from a rule that draws nothing itself
+            excluded = (
+                _exclusion([c.get("selector") for c in refinements])
+                if draw_sym
+                else None
+            )
+            own = _and(draw_sel, excluded) if excluded is not None else draw_sel
 
-        node = _carry_name(rule)
-        if own is not None:
-            node["selector"] = own
-        if variant_sym:
-            node["symbolizer"] = variant_sym
-        result.append(node)
-        for position, child in enumerate(refinements):
+            node = _carry_name(rule) if k == 0 else {}
+            if own is not None:
+                node["selector"] = own
+            if draw_sym:
+                node["symbolizer"] = draw_sym
+            result.append(node)
+        for child in refinements:
             result.extend(
                 _flatten(
                     child,
                     variant_sel,
                     variant_sym,
-                    (*path, position),
+                    (*path, positions[id(child)]),
                     root,
                     (*chain, (path, rule)),
                 )
             )
     return result
+
+
+def _overlapping(refinements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The refinements that can select the same feature, with their nested rules.
+
+    Those are resolved together, so that the later one does not repaint what
+    the earlier one changed. Refinements that cannot overlap, and those that
+    test a system identifier, are drawn one by one.
+    """
+    plain = [
+        c for c in refinements if isinstance(c.get("selector"), dict) and _plain(c)
+    ]
+    if any(
+        not _contradicts([a["selector"], b["selector"]], [])
+        for i, a in enumerate(plain)
+        for b in plain[i + 1 :]
+    ):
+        return plain
+    return []
+
+
+def _refinement_variants(
+    refinements: list[dict[str, Any]],
+    selector: Any | None,
+    sym: dict[str, Any],
+    path: tuple[int, ...],
+) -> list[tuple[Any | None, dict[str, Any]]]:
+    """The (selector, symbolizer) pairs that overlapping refinements give."""
+    seed = [selector] if selector is not None else []
+    steps = sorted(_own_steps(refinements, path), key=lambda step: step[0])
+    states = _walk(steps, seed, sym)
+    return [
+        (_and(selector, s.selector), s.sym) for s in states if s.selector is not False
+    ]
 
 
 def _changes_drawing(rule: dict[str, Any]) -> bool:
@@ -414,11 +458,29 @@ def _pass_variants(
         [*companions, *always, (path, None, own)],
         key=lambda step: step[0],
     )
-    parents = {c[0][:-1] for c in companions if len(c[0]) > 1}
     seed = [merged_sel] if merged_sel is not None else []
-    states = [_PassState(None, seed, [], frozenset(), {})]
+    states = _walk(steps, seed, {})
+    # the selector of the rule is kept out of the disjunctions
+    variants = [
+        (_and(merged_sel, s.selector), s.sym) for s in states if s.selector is not False
+    ]
+    return variants, absorbed
+
+
+def _walk(
+    steps: list[tuple[tuple[int, ...], Any, dict[str, Any]]],
+    seed: list[Any],
+    start: dict[str, Any],
+) -> list[_PassState]:
+    """The combinations of rules that apply, and the symbolizer each gives.
+
+    *steps* are ``(order, selector, symbolizer)`` in document order, a step
+    without selector always applies. *seed* are the selectors known to hold.
+    """
+    parents = {c[0][:-1] for c in steps if len(c[0]) > 1}
+    states = [_PassState(None, seed, [], frozenset(), start)]
     for order, selector, sym in steps:
-        if selector is None:  # the rule itself, always applied
+        if selector is None:  # a rule that always applies
             states = [s.merged(sym) for s in states]
             continue
         applied_to: list[_PassState] = []
@@ -434,16 +496,12 @@ def _pass_variants(
         states = _group([*applied_to, *refused], selector, len(applied_to))
         if len(states) > _MAX_PASS_STATES:
             logger.warning(
-                "A rule testing a pass overlaps too many sibling rules: only the "
-                "first %d combinations are drawn.",
+                "Rules that overlap give too many combinations: only the first "
+                "%d are drawn.",
                 _MAX_PASS_STATES,
             )
             states = states[:_MAX_PASS_STATES]
-    # the selector of the rule is kept out of the disjunctions
-    variants = [
-        (_and(merged_sel, s.selector), s.sym) for s in states if s.selector is not False
-    ]
-    return variants, absorbed
+    return states
 
 
 class _PassState:

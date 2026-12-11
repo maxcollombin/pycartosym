@@ -226,14 +226,26 @@ class TestParentExcludesItsRefinements:
 
     def test_several_refinements_are_excluded_together(self):
         flat = flatten_cascade_rules([self._rule(self._A, self._B)])
-        assert flat[0]["selector"] == {
-            "op": "not",
-            "args": [{"op": "or", "args": [self._A, self._B]}],
+        (parent,) = [r for r in flat if r["symbolizer"]["stroke"]["color"] == "black"]
+        assert parent["selector"] == {
+            "op": "and",
+            "args": [
+                {"op": "not", "args": [self._A]},
+                {"op": "not", "args": [self._B]},
+            ],
         }
 
-    def test_overlapping_refinements_are_both_kept(self):
+    def test_overlapping_refinements_are_drawn_once_where_they_overlap(self):
         flat = flatten_cascade_rules([self._rule(self._A, self._B)])
-        assert [r["selector"] for r in flat[1:]] == [self._A, self._B]
+        whites = [r for r in flat if r["symbolizer"]["stroke"]["color"] == "white"]
+        assert len(whites) == 1
+        assert whites[0]["selector"] == {
+            "op": "or",
+            "args": [
+                self._B,
+                {"op": "and", "args": [self._A, {"op": "not", "args": [self._B]}]},
+            ],
+        }
 
     def test_pass_refinements_do_not_exclude_the_parent(self):
         p = {"op": "=", "args": [{"sysId": "feature.pass"}, 1]}
