@@ -44,3 +44,40 @@ def test_sld_pass_one_inherits_the_width_and_selects_only_its_features():
     }
     assert params == {"stroke": "#ff0000", "stroke-width": "3"}
     assert pass_one.findall(".//ogc:Literal", _SE)[0].text == "a"
+
+
+_SIBLING = """
+{ fill: null; stroke: null; marker: null; }
+Roads
+{
+   [kind = 'a'] { stroke: { width: 3 px; }; }
+   [viz.pass = 1] { stroke: { color: red; }; }
+}
+"""
+
+
+def _sibling_style() -> Style:
+    return Style.from_dict(Converter().cscss_to_csjson(_SIBLING))
+
+
+def test_maplibre_pass_one_takes_the_sibling_rule_that_selects_the_same_features():
+    layers = MaplibreWriter().write(_sibling_style())["layers"]
+    pass_one = [layer for layer in layers if "line-color" in layer["paint"]]
+    by_filter = {str(layer.get("filter")): layer["paint"] for layer in pass_one}
+    assert by_filter["['==', ['get', 'kind'], 'a']"] == {
+        "line-color": "red",
+        "line-width": 3.0,
+    }
+    assert by_filter["['!', ['==', ['get', 'kind'], 'a']]"] == {"line-color": "red"}
+
+
+def test_sld_pass_one_takes_the_sibling_rule_that_selects_the_same_features():
+    root = etree.fromstring(SldWriter().write(_sibling_style()).encode("utf-8"))
+    widths = [
+        p.text
+        for rule in root.findall(".//se:Rule", _SE)
+        for p in rule.findall(".//se:SvgParameter", _SE)
+        if p.get("name") == "stroke-width"
+        and rule.find(".//se:SvgParameter[@name='stroke']", _SE) is not None
+    ]
+    assert widths == ["3"]
