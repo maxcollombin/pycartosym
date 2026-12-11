@@ -47,7 +47,7 @@ def test_metadata_escaped_quotes_and_continuation():
     rule = "L { stroke: {color: red}; }"
     assert read(f".abstract 'it\\'s'\n{rule}")["metadata"]["description"] == "it's"
     assert read(f".abstract 'it''s'\n{rule}")["metadata"]["description"] == "it's"
-    assert read(f".abstract 'a'\n   'b'\n{rule}")["metadata"]["description"] == "a b"
+    assert read(f".abstract 'a'\n   'b'\n{rule}")["metadata"]["description"] == "ab"
 
 
 def _filter(cscss: str) -> etree._Element:

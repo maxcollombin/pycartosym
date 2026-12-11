@@ -47,6 +47,7 @@ from typing import Any, cast
 from antlr4 import CommonTokenStream, InputStream
 from antlr4.error.ErrorListener import ErrorListener
 
+from .._literal import join_adjacent_literals
 from ..grammar.generated.cql2text import CQL2TextLexer, CQL2TextParser
 from . import vocab as _v
 from .model import (
@@ -386,6 +387,9 @@ class Cql2TextTreeWalker:
     @staticmethod
     def _unescape_string(literal: str) -> str:
         r"""``'...'`` (with ``''``/``\'`` escapes) -> the unescaped Python string."""
+        joined = join_adjacent_literals(literal)
+        if joined is not None:
+            return joined
         return literal[1:-1].replace("''", "'").replace("\\'", "'")
 
     @staticmethod
