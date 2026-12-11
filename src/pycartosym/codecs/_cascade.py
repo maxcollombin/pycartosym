@@ -47,6 +47,79 @@ def flatten_cascade_rules(
     return out
 
 
+def absorb_root_rules(
+    rule_dicts: list[dict[str, Any]], keep: bool = False
+) -> list[dict[str, Any]]:
+    """Merge the selector-less rules at the root of a style sheet into the others.
+
+    A rule without a selector applies to every feature, in document order: its
+    properties are the starting point of the rules that follow it, which
+    override them, and override those of the rules that precede it, nested rules
+    included. Unless *keep* is set, it is then not a rule of its own (a target
+    that has no rule without a layer, such as MapLibre, needs that). A ``null``
+    is a value that unsets what an earlier rule set; the usual opening rule,
+    ``{ fill: null; stroke: null; }``, before every rule with a selector, sets
+    nothing and stays, as do the rules when none has a selector. Returns
+    *rule_dicts* itself when there is nothing to merge.
+    """
+    first = next(
+        (i for i, r in enumerate(rule_dicts) if r.get("selector") is not None),
+        len(rule_dicts),
+    )
+    bases: list[dict[str, Any] | None] = []
+    for position, rule in enumerate(rule_dicts):
+        sym = rule.get("symbolizer") or {}
+        # a ``null`` is a value: it unsets what an earlier rule set, so only an
+        # opening rule made of ``null`` alone is a no-op
+        sets = any(v is not None for v in sym.values()) or (
+            bool(sym) and position > first
+        )
+        is_base = (
+            rule.get("selector") is None
+            and "name" not in rule
+            and not rule.get("nestedRules")
+            and sets
+        )
+        bases.append(dict(sym) if is_base else None)
+    if not any(bases) or not any(
+        r.get("selector") is not None for r, b in zip(rule_dicts, bases) if b is None
+    ):
+        return rule_dicts
+    out: list[dict[str, Any]] = []
+    for position, rule in enumerate(rule_dicts):
+        if bases[position] is not None:
+            if keep:
+                out.append(rule)
+            continue
+        if rule.get("selector") is None:
+            out.append(rule)
+            continue
+        before: dict[str, Any] = {}
+        after: dict[str, Any] = {}
+        for k, base in enumerate(bases):
+            if base is not None:
+                if k < position:
+                    before = _deep_merge(before, base)
+                else:
+                    after = _deep_merge(after, base)
+        merged = {
+            **rule,
+            "symbolizer": _deep_merge(before, rule.get("symbolizer") or {}),
+        }
+        out.append(_override(merged, after) if after else merged)
+    return out
+
+
+def _override(rule: dict[str, Any], sym: dict[str, Any]) -> dict[str, Any]:
+    """*rule* with *sym* merged over its symbolizer and its nested rules'."""
+    out = {**rule, "symbolizer": _deep_merge(rule.get("symbolizer") or {}, sym)}
+    if rule.get("nestedRules"):
+        out["nestedRules"] = [
+            _override(c, sym) if c.get("symbolizer") else c for c in rule["nestedRules"]
+        ]
+    return out
+
+
 def _and(a: Any | None, b: Any | None) -> Any | None:
     # a boolean selector: ``true`` selects everything, ``false`` nothing
     if a is False or b is False:
