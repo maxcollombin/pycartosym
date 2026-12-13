@@ -27,6 +27,8 @@ class StyleSheet:
     variables: list[Variable] = field(default_factory=list)
     includes: list[str] = field(default_factory=list)
     """``.include`` paths as written, when the files are not inlined."""
+    variable_controls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """``@name { ... };`` blocks: variable name -> members."""
     inherited_variables: list[Variable] = field(default_factory=list)
     """Variables defined by the included files (so ``@name`` can be referenced)."""
 

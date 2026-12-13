@@ -160,6 +160,19 @@ def _vendor_value(text: str, expr_ctx: Any = None) -> Any:
     return _coerce_unit_scalar(value, expr_ctx)
 
 
+def _outermost(ctx: Any, kind: type) -> list[Any]:
+    """Nodes of *kind* below *ctx*, not looking inside those found."""
+    found: list[Any] = []
+    stack = list(reversed(list(ctx.getChildren())))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, kind):
+            found.append(node)
+        elif not isinstance(node, TerminalNode):
+            stack.extend(reversed(list(node.getChildren())))
+    return found
+
+
 class _IterativeParseTreeWalker(ParseTreeWalker):
     """Walk a parse tree without recursion.
 
@@ -472,7 +485,7 @@ class CartoSymParser:
 
         Each `.include` directive is resolved relative to the including file
         and parsed on its own (a missing file or a circular include raises).
-        With ``inline_includes`` its metadata, variables and rules are placed
+        With ``inline_includes`` its metadata, variables, controls and rules are placed
         before the including file's own (so its rules come first in the
         cascade, and a variable or a title set later wins); otherwise only the
         paths are recorded in
@@ -507,6 +520,7 @@ class CartoSymParser:
         included_variables = []
         included_rules = []
         included_metadata: list[Metadata] = []
+        included_controls: dict[str, dict[str, Any]] = {}
         for rel_path in include_paths:
             abs_path = (file_path.parent / rel_path).resolve()
             if not abs_path.exists():
@@ -522,6 +536,7 @@ class CartoSymParser:
             child = self._parse_file(abs_path, (*ancestors, abs_path))
             included_variables.extend(child.inherited_variables + child.variables)
             included_metadata = _merge_metadata(included_metadata, child.metadata)
+            included_controls.update(child.variable_controls)
             if child.styling_rules:
                 included_rules.extend(child.styling_rules.rules)
 
@@ -530,6 +545,7 @@ class CartoSymParser:
             return sheet
         sheet.includes = []
         sheet.metadata = _merge_metadata(included_metadata, sheet.metadata)
+        sheet.variable_controls = included_controls | sheet.variable_controls
         if included_variables:
             sheet.variables = included_variables + sheet.variables
         if included_rules:
@@ -634,6 +650,8 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
     Walks the ``CartoSymCSSGrammar`` parse tree and accumulates rules,
     selectors, symbolizers and metadata onto :attr:`stylesheet`.
     """
+
+    _in_variable_control = False
 
     def _handle_object_property(
         self, prop_name: str, prop_value: str, symbolizer, expr_ctx=None
@@ -1160,28 +1178,70 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
             name = var_ctx.IDENTIFIER().getText()
         expr_ctx = ctx.expression()
         if expr_ctx:
-            text = expr_ctx.getText()
-            if text.startswith("{") and text.endswith("}"):
-                source = _source_text(expr_ctx)
-                value = self._variable_instance(name, source, expr_ctx)
-            elif text.startswith("'") and text.endswith("'"):
-                value = text.strip("'")
-            else:
-                try:
-                    value = int(text)
-                except ValueError:
-                    try:
-                        value = float(text)
-                    except ValueError:
-                        # `3 px`, `@a * 2`...: an expression, not opaque text
-                        source = _source_text(expr_ctx)
-                        value = convert_property_expression(
-                            source
-                        ) or convert_literal_value(text)
+            value = self._variable_value(name, expr_ctx)
         var = AstVariable(name=name, value=value)
         if self.stylesheet.variables is None:
             self.stylesheet.variables = []
         self.stylesheet.variables.append(var)
+
+    def _variable_value(self, name: str | None, expr_ctx) -> Any:
+        """The value a variable, or an option of its control, is given."""
+        text = expr_ctx.getText()
+        if text.startswith("{") and text.endswith("}"):
+            return self._variable_instance(name, _source_text(expr_ctx), expr_ctx)
+        if text.startswith("'") and text.endswith("'"):
+            return text.strip("'")
+        for number in (int, float):
+            try:
+                return number(text)
+            except ValueError:
+                pass
+        # `3 px`, `@a * 2`...: an expression, not opaque text
+        source = _source_text(expr_ctx)
+        return convert_property_expression(source) or convert_literal_value(text)
+
+    def enterVariableControl(self, ctx):
+        """Read a ``@name { title: '...'; ... };`` block."""
+        self._in_variable_control = True
+        name = ctx.variable().IDENTIFIER().getText()
+        control: dict[str, Any] = {}
+        for key, expr_ctx in self._members(ctx):
+            if key == "options":
+                control[key] = self._control_options(name, expr_ctx)
+            else:
+                control[key] = self._control_value(name, expr_ctx)
+        comment = _leading_comment(ctx)
+        if comment:
+            control["$comment"] = comment
+        self.stylesheet.variable_controls[name] = control
+
+    def exitVariableControl(self, ctx):
+        """Leave a variable control block."""
+        self._in_variable_control = False
+
+    def _members(self, ctx) -> list[tuple[str, Any]]:
+        """The ``name: value`` members written directly in *ctx*."""
+        return [
+            (member.lhValue().getText(), member.expression())
+            for member in _outermost(ctx, CartoSymCSSGrammar.PropertyAssignmentContext)
+        ]
+
+    def _control_value(self, name: str, expr_ctx) -> Any:
+        """A member of a control: a text with its quotes unescaped, or a value."""
+        text = join_adjacent_literals(_source_text(expr_ctx))
+        return self._variable_value(name, expr_ctx) if text is None else text
+
+    def _control_options(self, name: str, expr_ctx) -> list[dict[str, Any]]:
+        """``[ { value: ...; title: '...' }, ... ]`` as a list of options."""
+        options = []
+        for element in _outermost(expr_ctx, CartoSymCSSGrammar.ExpressionContext):
+            members = self._members(element)
+            if not members:
+                raise ValueError(
+                    f"@{name}: an option is written {{ value: ...; title: '...' }}"
+                )
+            options.append({k: self._control_value(name, v) for k, v in members})
+        return options
 
     def enterStylingRuleName(self, ctx):
         """Handle entering a ``stylingRuleName`` (``.name 'value'``).
@@ -1415,6 +1475,8 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
 
     def enterPropertyAssignment(self, ctx):
         """Handle entering a property assignment."""
+        if self._in_variable_control:
+            return  # read as a whole by enterVariableControl
         if ctx.lhValue() and ctx.expression():
             prop_name = ctx.lhValue().getText()
             expr_ctx = ctx.expression()

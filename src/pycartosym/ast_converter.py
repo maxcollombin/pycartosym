@@ -872,6 +872,8 @@ class AstToPydanticConverter:
                 metadata=metadata,
                 styling_rules=styling_rules,
                 variables=variables,
+                variable_controls=getattr(ast_stylesheet, "variable_controls", None)
+                or None,
             )
 
             known_names = set(variables or {}) | {
