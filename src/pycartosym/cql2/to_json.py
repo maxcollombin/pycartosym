@@ -568,7 +568,7 @@ def convert_identifier(name: str) -> Any:
     """Convert an identifier to a JSON selector part, mapping system properties."""
     # `@name` is a reference to a style variable
     if name.startswith("@") and name[1:].isidentifier():
-        return {"$ref": f"#/$variables/{name[1:]}"}
+        return {"variable": name[1:]}
     # A double-quoted name is one property, whatever characters it has
     if len(name) >= 2 and name[0] == name[-1] == '"':
         return {"property": name[1:-1].replace('""', '"')}
@@ -796,7 +796,7 @@ def convert_property_expression(text: str) -> dict[str, Any] | int | float | Non
     # Only a real operation: a bare word or opaque text parses to a "property".
     if (
         isinstance(result, dict)
-        and ("op" in result or "$ref" in result or _unit_of(result))
+        and ("op" in result or "variable" in result or _unit_of(result))
         and "ExpressionType" not in str(result)
     ):
         return result

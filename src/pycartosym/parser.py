@@ -426,6 +426,20 @@ def _leading_comment(ctx) -> str | None:
     return "\n".join(t for t in texts if t) or None
 
 
+def _merge_metadata(earlier: list[Metadata], later: list[Metadata]) -> list[Metadata]:
+    """Metadata lines of two style sheets merged, those of *later* last.
+
+    A property with one value takes the one set last; the others keep all.
+    """
+
+    def _single(key: str) -> str | None:
+        key = "description" if key == "abstract" else key
+        return key if key in ("id", "title", "description") else None
+
+    replaced = {_single(m.key) for m in later} - {None}
+    return [m for m in earlier if _single(m.key) not in replaced] + later
+
+
 class CartoSymParser:
     """Main parser class for CartoSym CSS files."""
 
@@ -458,9 +472,10 @@ class CartoSymParser:
 
         Each `.include` directive is resolved relative to the including file
         and parsed on its own (a missing file or a circular include raises).
-        With ``inline_includes`` its variables and rules are placed before the
-        including file's own (so its rules come first in the cascade) and its
-        metadata is dropped; otherwise only the paths are recorded in
+        With ``inline_includes`` its metadata, variables and rules are placed
+        before the including file's own (so its rules come first in the
+        cascade, and a variable or a title set later wins); otherwise only the
+        paths are recorded in
         ``StyleSheet.includes``.
         """
         file_path = Path(file_path).resolve()
@@ -491,6 +506,7 @@ class CartoSymParser:
 
         included_variables = []
         included_rules = []
+        included_metadata: list[Metadata] = []
         for rel_path in include_paths:
             abs_path = (file_path.parent / rel_path).resolve()
             if not abs_path.exists():
@@ -505,6 +521,7 @@ class CartoSymParser:
                 )
             child = self._parse_file(abs_path, (*ancestors, abs_path))
             included_variables.extend(child.inherited_variables + child.variables)
+            included_metadata = _merge_metadata(included_metadata, child.metadata)
             if child.styling_rules:
                 included_rules.extend(child.styling_rules.rules)
 
@@ -512,6 +529,7 @@ class CartoSymParser:
             sheet.inherited_variables = included_variables
             return sheet
         sheet.includes = []
+        sheet.metadata = _merge_metadata(included_metadata, sheet.metadata)
         if included_variables:
             sheet.variables = included_variables + sheet.variables
         if included_rules:
@@ -1498,9 +1516,7 @@ class CartoSymStyleSheetListener(CartoSymCSSGrammarListener):
         # ``stroke: @outline``: a variable holding the whole fill or stroke
         variable = _VARIABLE_REF_RE.fullmatch(prop_value.strip())
         if prop_name in ("fill", "stroke") and variable:
-            ref = VariableRef.model_validate(
-                {"$ref": f"#/$variables/{variable.group(1)}"}
-            )
+            ref = VariableRef.model_validate({"variable": variable.group(1)})
             setattr(symbolizer, prop_name, ref)
             return
 

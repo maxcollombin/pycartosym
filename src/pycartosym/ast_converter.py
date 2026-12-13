@@ -360,17 +360,17 @@ def _number_or_expression(value: Any) -> Any:
 
 
 def _reference_variables(style: Style, names: set[str]) -> Style:
-    """Turn each ``"@name"`` string that names a variable into a ``$ref``.
+    """Turn each ``"@name"`` string that names a variable into a reference.
 
     Property values reach the models as the raw text ``@name``; the CartoSym-JSON
-    form is ``{"$ref": "#/$variables/name"}``.
+    form is ``{"variable": "name"}``.
     """
     if not names:
         return style
 
     def _walk(node: Any) -> Any:
         if isinstance(node, str) and node.startswith("@") and node[1:] in names:
-            return {"$ref": f"#/$variables/{node[1:]}"}
+            return {"variable": node[1:]}
         if isinstance(node, dict):
             return {k: _walk(v) for k, v in node.items()}
         if isinstance(node, list):

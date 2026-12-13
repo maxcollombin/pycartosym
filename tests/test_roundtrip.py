@@ -1451,20 +1451,20 @@ class TestColorParsing:
 
 
 class TestVariableResolution:
-    """Verify that @variable references become ``$ref`` to ``$variables``."""
+    """Verify that @variable references become references to ``$variables``."""
 
     def setup_method(self):
         self.converter = Converter()
 
     def test_variable_substitution_in_fill(self, tmp_path):
-        """A variable reference is kept as a ``$ref``, not inlined."""
+        """A variable reference is kept as a reference, not inlined."""
         f = tmp_path / "vars.cscss"
         f.write_text(
             "@baseColor = #336699;\n\nLanduse\n{\n   fill: {color: @baseColor};\n}\n"
         )
         result = self.converter.cscss_to_csjson(f)
         fill = result["stylingRules"][0]["symbolizer"]["fill"]
-        assert fill["color"] == {"$ref": "#/$variables/baseColor"}
+        assert fill["color"] == {"variable": "baseColor"}
         assert result["$variables"] == {"baseColor": [51, 102, 153]}
 
     def test_variable_substitution_numeric(self, tmp_path):
@@ -1474,5 +1474,5 @@ class TestVariableResolution:
         )
         result = self.converter.cscss_to_csjson(f)
         sym = result["stylingRules"][0]["symbolizer"]
-        assert sym["opacity"] == {"$ref": "#/$variables/baseOpacity"}
+        assert sym["opacity"] == {"variable": "baseOpacity"}
         assert result["$variables"] == {"baseOpacity": 0.7}

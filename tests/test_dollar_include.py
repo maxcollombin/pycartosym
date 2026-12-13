@@ -43,7 +43,7 @@ def test_several_includes_are_a_list(tmp_path):
 def test_reference_to_an_included_variable_is_a_ref(project):
     data = Converter().cscss_to_csjson(project / "main.cscss")
     width = data["stylingRules"][0]["symbolizer"]["stroke"]["width"]
-    assert width == {"px": {"op": "*", "args": [{"$ref": "#/$variables/w"}, 2]}}
+    assert width == {"px": {"op": "*", "args": [{"variable": "w"}, 2]}}
     assert "$variables" not in data  # defined in the included file
 
 

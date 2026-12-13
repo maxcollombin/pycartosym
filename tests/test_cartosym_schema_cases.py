@@ -44,7 +44,20 @@ def _validator() -> Any:
 # Valid in the exported cases, rejected by the current schema of the standard
 # (an element update is an array, not a lone object): drop the entry when the
 # cases are exported again.
-_OUTDATED = {"other: clause 16 elements index example"}
+_OUTDATED = {"other: clause 16 elements index example"} | {
+    # A variable is now referenced by name, not with ``$ref``.
+    f"other: variable {what}"
+    for what in (
+        "in comparison",
+        "as selector",
+        "as width",
+        "as color",
+        "in arithmetic",
+        "as text",
+        "as graphic",
+        "in an included file",
+    )
+}
 # Valid in the exported cases, no longer read by the models (a dotpattern is no
 # longer defined): drop the entries when the cases are exported again.
 _OUTDATED_MODELS = {

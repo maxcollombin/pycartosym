@@ -40,9 +40,10 @@ does not.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .base import BaseCartoSymModel
 
@@ -186,22 +187,28 @@ class CoalesceExpression(BaseCartoSymModel):
 
 
 class VariableRef(BaseCartoSymModel):
-    """Reference to a style variable: ``{"$ref": "#/$variables/name"}``.
+    """Reference to a style variable by its name: ``{"variable": "name"}``."""
 
-    The pointer can name an included file before the ``#``
-    (``"base.cs.json#/$variables/name"``).
-    """
+    variable: str = Field(min_length=1, description="Name of the variable")
 
-    ref: str = Field(
-        alias="$ref",
-        pattern=r"^[^#]*#/\$variables/.+",
-        description="JSON Pointer to a member of a $variables object",
-    )
+    @model_validator(mode="before")
+    @classmethod
+    def _from_pointer(cls, data: Any) -> Any:
+        """Read the former ``{"$ref": "#/$variables/name"}`` form."""
+        name = pointer_variable(data)
+        return data if name is None else {"variable": name}
 
-    @property
-    def variable_name(self) -> str:
-        """Name of the referenced variable."""
-        return self.ref.partition("#/$variables/")[2]
+
+_POINTER_RE = re.compile(r"^[^#]*#/\$variables/([^/]+)$")
+
+
+def pointer_variable(node: Any) -> str | None:
+    """Variable named by a former ``$ref`` pointer object, else ``None``."""
+    if isinstance(node, dict) and set(node) == {"$ref"}:
+        match = _POINTER_RE.match(str(node["$ref"]))
+        if match:
+            return match.group(1)
+    return None
 
 
 class OperationExpression(BaseCartoSymModel):

@@ -25,9 +25,25 @@ from typing import Any
 import pytest
 
 from pycartosym import cql2
+from pycartosym.models.value_expressions import pointer_variable
 
 _DATA = Path(__file__).parent / "data" / "cartosym_draft_cases.json"
 _CASES: list[dict[str, Any]] = json.loads(_DATA.read_text(encoding="utf-8"))["cases"]
+
+
+def _by_name(node: Any) -> Any:
+    """Exported cases still reference a variable with ``$ref``: take the name.
+
+    Drop when the cases are exported again.
+    """
+    name = pointer_variable(node)
+    if name is not None:
+        return {"variable": name}
+    if isinstance(node, dict):
+        return {k: _by_name(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_by_name(v) for v in node]
+    return node
 
 
 def _params(cases: Iterable[dict[str, Any]]) -> list[Any]:
@@ -51,13 +67,13 @@ _TEXT_ONLY = _params(case for case in _CASES if "json" not in case)
 
 @pytest.mark.parametrize("case", _WITH_JSON)
 def test_text_to_json(case: dict[str, Any]) -> None:
-    assert cql2.to_cql2_json(cql2.parse_text(case["text"])) == case["json"]
+    assert cql2.to_cql2_json(cql2.parse_text(case["text"])) == _by_name(case["json"])
 
 
 @pytest.mark.parametrize("case", _WITH_JSON)
 def test_json_round_trip(case: dict[str, Any]) -> None:
     text = cql2.to_cql2_text(case["json"])
-    assert cql2.to_cql2_json(cql2.parse_text(text)) == case["json"], text
+    assert cql2.to_cql2_json(cql2.parse_text(text)) == _by_name(case["json"]), text
 
 
 @pytest.mark.parametrize("case", _TEXT_ONLY)

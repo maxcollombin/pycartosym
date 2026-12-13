@@ -148,9 +148,10 @@ def expression_to_text(expr, quote_bare_strings: bool = True) -> str:
             if isinstance(pushed, dict) and len(pushed) == 1:
                 return f"{pushed[unit]} {cscss_unit(unit)}"
             return expression_to_text(pushed)
-    # Reference to a style variable: {"$ref": "#/$variables/w"} -> `@w`. A
-    # pointer into an included file ("base.cs.json#/$variables/w") is written
-    # the same way: the file is the one the style includes.
+    # Reference to a style variable: {"variable": "w"} -> `@w`. The former
+    # pointer form is written the same way.
+    if set(expr) == {"variable"}:
+        return f"@{expr['variable']}"
     if len(expr) == 1 and "#/$variables/" in str(expr.get("$ref", "")):
         return "@" + str(expr["$ref"]).partition("#/$variables/")[2]
     # Conditional: {"op": "?:", "args": [c, a, b]} -> `c ? a : b`
