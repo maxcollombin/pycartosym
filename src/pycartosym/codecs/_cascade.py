@@ -39,6 +39,7 @@ def flatten_cascade_rules(
     rule_dicts: list[dict[str, Any]],
     only: int | None = None,
     domains: Mapping[str, Sequence[Any]] | None = None,
+    by_property: bool = False,
 ) -> list[dict[str, Any]]:
     """Flatten every cascade in *rule_dicts* (``StylingRule.to_dict()`` shape).
 
@@ -48,6 +49,11 @@ def flatten_cascade_rules(
     *domains* are the values that properties can take, by property name: a pass
     that depends on a property (``[viz.pass = 2 * level + 1]``) is only known
     for those.
+
+    With *by_property*, for a target whose properties can depend on the data, a
+    part that has more combinations than are drawn is one rule whose ``cases``
+    member gives, for each property, the ``(selector, value)`` pairs to try in
+    order; its symbolizer holds the values used when none applies.
 
     The rules of one data layer are resolved together when a rule tests a pass
     or when nested rules can select the same feature (see :func:`_resolve`); the
@@ -62,7 +68,7 @@ def flatten_cascade_rules(
         groups.setdefault(key, []).append((position, rd))
     resolved: dict[int, list[dict[str, Any]] | None] = {}
     for members in groups.values():
-        nodes = _resolve(members, domains)
+        nodes = _resolve(members, domains, by_property)
         for position, _ in members:
             resolved[position] = nodes if position == members[0][0] else []
         if nodes is None:
@@ -371,6 +377,7 @@ def _overlap_inside(rule: dict[str, Any]) -> bool:
 def _resolve(
     blocks: list[tuple[int, dict[str, Any]]],
     domains: Mapping[str, Sequence[Any]] | None = None,
+    by_property: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Resolve the rules of one data layer, pass by pass, into disjoint drawings.
 
@@ -488,7 +495,7 @@ def _resolve(
                     walk.append(
                         (order, None if evaluated is True else evaluated, sym, tests)
                     )
-                drawn = _drawings(walk, viz, feat)
+                drawn = _drawings(walk, viz, feat, by_property)
                 for drawing in drawn:
                     selector = _and(layer, drawing["selector"])
                     if viz != 0:
@@ -513,6 +520,8 @@ def _resolve(
                     if selector is not None:
                         node["selector"] = selector
                     node["symbolizer"] = drawing["symbolizer"]
+                    if "cases" in drawing:
+                        node["cases"] = drawing["cases"]
                     out.append(node)
     return out
 
@@ -520,7 +529,9 @@ def _resolve(
 _PARTS = ("fill", "stroke", "marker", "label")
 
 
-def _drawings(walk: list[tuple[Any, ...]], viz: Any, feat: Any) -> list[dict[str, Any]]:
+def _drawings(
+    walk: list[tuple[Any, ...]], viz: Any, feat: Any, by_property: bool = False
+) -> list[dict[str, Any]]:
     """What is drawn in a pass and a scale: selectors with their symbolizers.
 
     The rules are walked together; when they give more combinations than are
@@ -550,9 +561,90 @@ def _drawings(walk: list[tuple[Any, ...]], viz: Any, feat: Any) -> list[dict[str
             own = {k: v for k, v in sym.items() if k == part or k not in _PARTS}
             if own or tests:
                 steps.append((order, selector, own, tests))
-        if any(part in step[2] for step in steps):
-            out.extend(collect(_walk(steps, [], {})))
+        if not any(part in step[2] for step in steps):
+            continue
+        # a pass draws only what a rule testing it selects: not expressed by cases
+        if by_property and viz == 0 and feat == 0:
+            try:
+                out.extend(collect(_walk(steps, [], {}, strict=True)))
+                continue
+            except _TooManyStates:
+                drawing = _cases(part, steps)
+                if drawing is not None:
+                    out.append(drawing)
+                    continue
+        out.extend(collect(_walk(steps, [], {})))
     return out
+
+
+# the properties that can depend on the data, with the value when no rule sets one
+_DATA_DRIVEN: dict[str, dict[str, Any]] = {
+    "fill": {"color": "#000000", "opacity": 1},
+    "stroke": {"color": "#000000", "width": {"px": 1}, "opacity": 1},
+}
+
+
+def pixels(value: Any) -> Any:
+    """The number of a width in pixels, else ``None``."""
+    if isinstance(value, dict):
+        if set(value) == {"px"}:
+            return value["px"]
+        if set(value) == {"value", "unit"} and value["unit"] == "px":
+            return value["value"]
+    return None
+
+
+def _is_literal(prop: str, value: Any) -> bool:
+    """Whether *value* of *prop* is a constant that can be an output of a case."""
+    if prop == "width":
+        value = pixels(value)
+    elif prop == "color":
+        if isinstance(value, str):
+            return True
+        return isinstance(value, list) and all(isinstance(v, int) for v in value)
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _cases(part: str, steps: list[tuple[Any, ...]]) -> dict[str, Any] | None:
+    """One drawing of *part*, each property chosen by the rules that set it.
+
+    ``None`` when a rule sets something that cannot depend on the data.
+    """
+    defaults = _DATA_DRIVEN.get(part)
+    if defaults is None:
+        return None
+    base: dict[str, Any] = {}
+    cases: dict[str, list[tuple[Any, Any]]] = {}
+    selectors: list[Any] = []
+    always = False
+    for _, selector, sym, _ in steps:
+        if not sym:
+            continue
+        values = sym.get(part)
+        if set(sym) != {part} or not isinstance(values, dict):
+            return None
+        if not all(k in defaults and _is_literal(k, v) for k, v in values.items()):
+            return None
+        for prop, value in values.items():
+            if selector is None:
+                base[prop] = value
+                cases[prop] = []
+            else:
+                # the rule set last wins, so it is tried first
+                cases.setdefault(prop, []).insert(0, (selector, value))
+        if selector is None:
+            always = True
+        else:
+            selectors.append(selector)
+    drawn: Any = None
+    if not always:
+        for selector in selectors:
+            drawn = selector if drawn is None else _or(drawn, selector)
+    return {
+        "selector": drawn,
+        "symbolizer": {part: {p: base.get(p, defaults[p]) for p in cases}},
+        "cases": {part: cases},
+    }
 
 
 def _scale_test(op: str, number: Any) -> dict[str, Any]:
