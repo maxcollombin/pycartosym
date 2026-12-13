@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from ...models.styles import Style, StylingRule
@@ -96,7 +97,13 @@ from ...models.value_expressions import (
     PropertyRef,
     SystemIdentifier,
 )
-from .._cascade import absorb_root_rules, flatten_cascade_rules, pixels
+from .._cascade import (
+    absorb_root_rules,
+    flatten_cascade_rules,
+    has_pass_formula,
+    pixels,
+)
+from .._schema import property_domains
 from .._selector import extract_feature_type_name, extract_visualization_pass
 from ..base import CodecWriter
 from . import _raster
@@ -821,7 +828,9 @@ def _symbol_layer(layer_id: str, text_el: Any, image_el: Any) -> dict[str, Any]:
 
 
 def _flatten_rules(
-    styling_rules: list[StylingRule], cases: dict[str, Any]
+    styling_rules: list[StylingRule],
+    cases: dict[str, Any],
+    domains: Mapping[str, list[Any]] | None = None,
 ) -> list[StylingRule]:
     """Flatten CartoSym nested-rule cascades into independent rules.
 
@@ -850,7 +859,9 @@ def _flatten_rules(
     if absorbed is not rule_dicts:
         rule_dicts = absorbed
         styling_rules = [StylingRule.from_dict(d) for d in absorbed]
-    if not any(rule.nested_rules for rule in styling_rules):
+    if not any(rule.nested_rules for rule in styling_rules) and not (
+        domains and has_pass_formula(rule_dicts)
+    ):
         return list(styling_rules)
 
     out: list[StylingRule] = []
@@ -860,7 +871,9 @@ def _flatten_rules(
         # A rule identified only by its layer shorthand (``Roads { ... }``)
         # has no ``name``: its layer id is the ``dataLayer.id`` it selects.
         top_level = True
-        for flat in flatten_cascade_rules(rule_dicts, only=position, by_property=True):
+        for flat in flatten_cascade_rules(
+            rule_dicts, only=position, domains=domains, by_property=True
+        ):
             name = flat.get("name")
             if top_level and not name:
                 name = extract_feature_type_name(flat.get("selector"))[0]
@@ -1372,8 +1385,15 @@ def _apply_cases(layers: list[dict[str, Any]], cases: dict[str, Any]) -> None:
 class MaplibreWriter(CodecWriter):
     """Serialise a :class:`Style` as a MapLibre GL style ``dict``."""
 
-    def write(self, style: Style) -> dict[str, Any]:
+    def write(
+        self, style: Style, *, schema: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Return the MapLibre style JSON for *style*.
+
+        Args:
+            style: The style to write.
+            schema: Schema of the features, which bounds a pass computed from a
+                property; values outside it are not drawn.
 
         Raises:
             NotImplementedError: the style uses a construct this codec
@@ -1385,7 +1405,9 @@ class MaplibreWriter(CodecWriter):
             )
         style = style.resolve_variables()  # MapLibre has no variables
         cases: dict[str, Any] = {}
-        rules = _order_by_viz_pass(_flatten_rules(style.styling_rules, cases))
+        rules = _order_by_viz_pass(
+            _flatten_rules(style.styling_rules, cases, property_domains(schema))
+        )
         layers: list[dict[str, Any]] = []
         for group in _group_stepped_rules(rules):
             combined = None
