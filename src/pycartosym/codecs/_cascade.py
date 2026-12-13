@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -80,6 +81,8 @@ def flatten_cascade_rules(
 
 
 _PASS_IDS = {"viz.pass": 1, "feature.pass": 2}
+# the values of the properties of one formula, combined
+_MAX_EVALUATIONS = 1000
 _SCALE = "viz.sd"
 _FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "=": "=", "<>": "<>"}
 
@@ -214,6 +217,8 @@ def _evaluations(
     known = domains or {}
     if any(name not in known for name in names):
         raise _Unresolvable
+    if math.prod(len(known[name]) for name in names) > _MAX_EVALUATIONS:
+        raise _Unresolvable
     out: list[tuple[dict[str, Any], Any]] = []
     for combination in itertools.product(*(known[n] for n in names)):
         values = dict(zip(names, combination, strict=True))
@@ -222,6 +227,23 @@ def _evaluations(
         except ZeroDivisionError:
             continue
     return out
+
+
+def has_pass_formula(rule_dicts: list[dict[str, Any]]) -> bool:
+    """Whether a selector, at any depth, compares a pass with a formula."""
+
+    def visit(expr: Any) -> bool:
+        if isinstance(expr, dict):
+            depends = _pass_expression(expr)
+            if depends is not None and _formula_properties(depends[1]):
+                return True
+            return any(visit(value) for value in expr.values())
+        return isinstance(expr, list) and any(visit(value) for value in expr)
+
+    return any(
+        visit(rule.get("selector")) or has_pass_formula(rule.get("nestedRules") or [])
+        for rule in rule_dicts
+    )
 
 
 _COMPARE = {

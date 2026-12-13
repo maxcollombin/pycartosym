@@ -242,6 +242,14 @@ def _add_convert_arguments(parser: argparse.ArgumentParser) -> None:
         "validator (needs Node.js)",
     )
     parser.add_argument(
+        "--schema",
+        type=Path,
+        metavar="FILE",
+        help="Schema of the features (a JSON Schema, as OGC API - Features "
+        "serves it), for SLD/SE and MapLibre: its enum or integer minimum and "
+        "maximum bound a pass computed from a property (viz.pass = 2 * level)",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit with status 6 when the conversion reports a warning (a value "
@@ -541,6 +549,13 @@ def _convert_one(
             "(https://nodejs.org); nothing else is needed"
         )
         return ExitCode.USAGE
+    if args.schema is not None:
+        if to_format != "maplibre" and to_format not in _SLD_SCHEMA_VERSIONS:
+            error("--schema only applies to an SLD/SE or MapLibre output")
+            return ExitCode.USAGE
+        if not args.schema.is_file():
+            error(f"file not found: {args.schema}")
+            return ExitCode.NOT_FOUND
     if output is not None and output.exists() and not args.force:
         error(f"{output} exists (use --force to overwrite)")
         return ExitCode.USAGE
@@ -589,7 +604,9 @@ def _convert_file(
     if args.strict:
         logging.getLogger().addHandler(warnings)
     try:
-        output_str = _run_conversion(converter, source, from_format, to_format)
+        output_str = _run_conversion(
+            converter, source, from_format, to_format, args.schema
+        )
     except CartoSymSyntaxError as e:
         _report_syntax_errors(
             input_path, e.error_tuples or [], source.read_text(encoding="utf-8")
@@ -647,7 +664,11 @@ class _UnsupportedConversion(Exception):
 
 
 def _run_conversion(
-    converter: Converter, source: Path, from_format: str, to_format: str
+    converter: Converter,
+    source: Path,
+    from_format: str,
+    to_format: str,
+    schema: Path | None = None,
 ) -> str:
     """Run the conversion and return the serialised output as a string."""
     if from_format == "cscss" and to_format == "csjson":
@@ -669,7 +690,11 @@ def _run_conversion(
         style = converter.parser.parse_file_to_pydantic(source)
     else:
         style = src_codec.read(source)
-    result = dst_codec.write(style)
+    if schema is None:
+        result = dst_codec.write(style)
+    else:  # only the SLD/SE and MapLibre writers take one, as checked before
+        features = json.loads(schema.read_text(encoding="utf-8"))
+        result = dst_codec.writer.write(style, schema=features)  # type: ignore[call-arg]
     if isinstance(result, dict):
         return json.dumps(result, indent=2, ensure_ascii=False)
     return str(result)
