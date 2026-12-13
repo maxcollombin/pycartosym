@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Changed
+
+- CartoSym-CSS: `-a ^ 2` is read as `-(a ^ 2)` and `-2 ^ 2` as -4, as in the specification; they were read as `(-a) ^ 2` and `(-2) ^ 2` ([#316](https://github.com/maxcollombin/pycartosym/issues/316)).
+- CartoSym-JSON: member access and indexing are the operations `.` and `[]` (`a[0].b`), as in the specification, and a quoted `"a.b"` is one property; they were a property named `a[0].b`. The SLD/SE and MapLibre writers refuse these operations; a style that relied on a dotted property name must quote it ([#340](https://github.com/maxcollombin/pycartosym/issues/340)).
+- CartoSym-JSON: a text alignment is written `horizontal` and `vertical`, as in the specification; it was written `hAlignment` and `vAlignment`, which are still read.
+
+### Removed
+
+- CartoSym-CSS and CartoSym-JSON: a fill has `randomDots: { density }` and a `stipple` that is a bitmask of 32 integers or a name (`faint` to `veryHeavy`), as in the specification; `dotpattern` and the former `stipple: { ratio }` are no longer read. Rewrite them as `randomDots` ([#334](https://github.com/maxcollombin/pycartosym/issues/334)).
+- CartoSym-JSON: the system identifiers `dataLayer.featuresGeometryDimensions` and `feature.geometryDimensions` are no longer read; the specification names them without the final `s`. Rename them to `dataLayer.featuresGeometryDimension` and `feature.geometryDimension` in existing styles.
+
+### Fixed
+
+- CartoSym-CSS: adjacent text literals are joined with nothing added (`'a' 'b'` is `ab`), in expressions, text values and metadata, as in the specification; expressions kept the inner quotes (`a' 'b`) and metadata joined with a space ([#229](https://github.com/maxcollombin/pycartosym/issues/229)).
+- CartoSym-CSS and CartoSym-JSON: a `font` on the symbolizer, a marker or a label is read and written back; it was rejected on the symbolizer and dropped on a marker or a label ([#250](https://github.com/maxcollombin/pycartosym/issues/250)).
+- CartoSym-CSS: an Image `size` of two values (`6 mm 4 mm`) or of one axis (`size.x: 6 mm`) is read as a point `{ "x": ..., "y": ... }`; it was a string or a key `size.x` ([#251](https://github.com/maxcollombin/pycartosym/issues/251)).
+- CartoSym-CSS: a CartoSym-JSON negation (`-` with one argument) is written `-a`, and a negative base of `^` in parentheses; the negation was written as a Python dict ([#317](https://github.com/maxcollombin/pycartosym/issues/317)).
+- MapLibre and SLD/SE: a rule that tests `viz.pass` or `feature.pass` combines with any number of overlapping sibling rules and their nested rules, one layer per distinct drawing; it was limited to the sibling rules that did not overlap ([#323](https://github.com/maxcollombin/pycartosym/issues/323)).
+- CartoSym-CSS: a comment inside an array or a nested object, such as a `colorMap` entry list or a `stroke` block, is skipped; it raised an error or dropped the member after it ([#331](https://github.com/maxcollombin/pycartosym/issues/331)).
+- CartoSym-CSS and CartoSym-JSON: `cap` is read and written inside a stroke's `casing` and `center`, as in the specification; it was dropped without a warning ([#332](https://github.com/maxcollombin/pycartosym/issues/332)).
+- SLD/SE and MapLibre: an element update with an index past the end of the array is ignored with a warning, and only the index right after the last element adds one; it padded the array with empty elements ([#336](https://github.com/maxcollombin/pycartosym/issues/336)).
+- CartoSym-CSS and CartoSym-JSON: a marker's `placement` (`at`: points, vertices, interior, first, last, centroids) is read and written; it was dropped without a warning from CartoSym-CSS and rejected in CartoSym-JSON ([#339](https://github.com/maxcollombin/pycartosym/issues/339)).
+- MapLibre and SLD/SE: two nested rules that select the same feature are resolved together, the properties of the later one no longer repaint those of the earlier one ([#357](https://github.com/maxcollombin/pycartosym/issues/357)).
+- MapLibre and SLD/SE: the rules of a data layer are resolved pass by pass and scale by scale when a rule tests `viz.pass`, `feature.pass` or `viz.sd`, or when nested rules can select the same feature; rules that test the same pass, a pass test inside a rule that tests another one, scale ranges that overlap, and rules that set different parts of the symbolizer no longer repaint one another or multiply the layers ([#358](https://github.com/maxcollombin/pycartosym/issues/358)).
+- MapLibre and SLD/SE: a rule without a selector at the root of a style sheet applies to every other rule, which overrides it; MapLibre refused such a style, and SLD/SE wrote it as a rule of its own ([#359](https://github.com/maxcollombin/pycartosym/issues/359)).
+- MapLibre and SLD/SE: a rule that tests `viz.pass` or `feature.pass` merges the rules of the whole style sheet that select the same feature, and its own nested rules, in document order; a nested rule that sets nothing is no longer drawn over another nested rule.
+
 ## [0.9.0] - 2026-12-06
 
 ### Added
@@ -354,7 +383,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - First release on PyPI: CartoSym-CSS ↔ CS-JSON conversion, SLD/SE and MapLibre codecs, CQL2 and the `cartosym` CLI.
 
-[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/maxcollombin/pycartosym/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/maxcollombin/pycartosym/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/maxcollombin/pycartosym/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/maxcollombin/pycartosym/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/maxcollombin/pycartosym/compare/v0.7.0...v0.8.0
