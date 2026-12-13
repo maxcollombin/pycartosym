@@ -5,6 +5,7 @@ Based on the JSON Schema definitions for style, stylingRule, and metadata.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
@@ -13,6 +14,36 @@ from .base import BaseCartoSymModel, CommentMixin
 
 # Import symbolizers
 from .symbolizers import Symbolizer
+from .value_expressions import pointer_variable
+
+logger = logging.getLogger(__name__)
+
+
+def _references_by_name(node: Any, found: list[str]) -> Any:
+    """Rewrite each former ``$ref`` pointer in *node* as ``{"variable": name}``.
+
+    The names rewritten are added to *found*.
+    """
+    name = pointer_variable(node)
+    if name is not None:
+        found.append(name)
+        return {"variable": name}
+    if isinstance(node, dict):
+        return {k: _references_by_name(v, found) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_references_by_name(v, found) for v in node]
+    return node
+
+
+def _referenced_names(node: Any) -> set[str]:
+    """Names of the variables referenced anywhere in *node*."""
+    if isinstance(node, dict):
+        if set(node) == {"variable"} and isinstance(node["variable"], str):
+            return {node["variable"]}
+        return set().union(*map(_referenced_names, node.values()))
+    if isinstance(node, list):
+        return set().union(*map(_referenced_names, node))
+    return set()
 
 
 class Metadata(BaseCartoSymModel, CommentMixin):
@@ -112,6 +143,39 @@ class Style(BaseCartoSymModel, CommentMixin):
         description="Style variables: name -> value (a literal or an expression)",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _read_pointer_references(cls, data: Any) -> Any:
+        """Read the former ``$ref`` references to variables, with a warning."""
+        found: list[str] = []
+        data = _references_by_name(data, found)
+        if found:
+            logger.warning(
+                'References {"$ref": "#/$variables/..."} are read as '
+                '{"variable": name}, the form of the specification'
+            )
+        return data
+
+    @model_validator(mode="after")
+    def _no_variable_cycle(self) -> Style:
+        """Reject a variable whose value references itself, even indirectly."""
+        variables = self.variables or {}
+        uses = {k: _referenced_names(v) & set(variables) for k, v in variables.items()}
+        done: set[str] = set()
+
+        def _visit(name: str, path: tuple[str, ...]) -> None:
+            if name in path:
+                cycle = " -> ".join((*path[path.index(name) :], name))
+                raise ValueError(f"Variables reference themselves: {cycle}")
+            if name not in done:
+                for used in sorted(uses[name]):
+                    _visit(used, (*path, name))
+                done.add(name)
+
+        for name in variables:
+            _visit(name, ())
+        return self
+
     @field_validator("variables", mode="before")
     @classmethod
     def _variables_from_legacy_list(cls, value: Any) -> Any:
@@ -126,7 +190,7 @@ class Style(BaseCartoSymModel, CommentMixin):
         return value
 
     def resolve_variables(self) -> Style:
-        """Return a copy with every ``$ref`` to a variable replaced by its value.
+        """Return a copy with every reference to a variable replaced by its value.
 
         For consumers (renderers, SLD, MapLibre) that have no notion of
         variables. The copy has no ``$variables``.
@@ -137,10 +201,7 @@ class Style(BaseCartoSymModel, CommentMixin):
 
         def _resolve(node: Any) -> Any:
             if isinstance(node, dict):
-                ref = node.get("$ref")
-                name = (
-                    ref.removeprefix(_VARIABLES_POINTER) if isinstance(ref, str) else ""
-                )
+                name = node.get("variable") if set(node) == {"variable"} else None
                 if name in variables:  # others come from an included file
                     return _resolve(variables[name])
                 return {k: _resolve(v) for k, v in node.items()}
@@ -152,8 +213,6 @@ class Style(BaseCartoSymModel, CommentMixin):
         data.pop("$variables", None)
         return type(self).model_validate(data)
 
-
-_VARIABLES_POINTER = "#/$variables/"
 
 # Enable forward references
 StylingRule.model_rebuild()

@@ -1,4 +1,4 @@
-"""Variables: a `$variables` object, referenced with `{"$ref": "#/$variables/x"}`."""
+"""Variables: a `$variables` object, referenced with `{"variable": "x"}`."""
 
 from pycartosym.converter import Converter
 from pycartosym.models.styles import Style
@@ -26,14 +26,14 @@ def test_variables_are_an_object():
 
 def test_reference_in_an_expression_is_a_ref():
     width = _csjson()["stylingRules"][0]["symbolizer"]["stroke"]["width"]
-    assert width == {"px": {"op": "*", "args": [{"$ref": "#/$variables/roadWidth"}, 2]}}
+    assert width == {"px": {"op": "*", "args": [{"variable": "roadWidth"}, 2]}}
 
 
 def test_plain_reference_is_a_ref_not_inlined():
     fill = _csjson()["stylingRules"][1]["symbolizer"]["fill"]
     assert fill == {
-        "color": {"$ref": "#/$variables/c"},
-        "opacity": {"$ref": "#/$variables/alpha"},
+        "color": {"variable": "c"},
+        "opacity": {"variable": "alpha"},
     }
 
 

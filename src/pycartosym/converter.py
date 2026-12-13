@@ -25,7 +25,7 @@ from .parser import CartoSymParser
 logger = logging.getLogger(__name__)
 
 # Members that make a dict an expression rather than an instance
-_EXPRESSION_KEYS = frozenset({"op", "property", "sysId", "$ref"})
+_EXPRESSION_KEYS = frozenset({"op", "property", "sysId", "variable"})
 
 _UNIT_KEYS = {u.value for u in UnitType}
 
@@ -435,13 +435,13 @@ class Converter:
         explicit: set[str] = getattr(symbolizer, "model_fields_set", set())
         # Vector symbolizers
         if isinstance(getattr(symbolizer, "fill", None), VariableRef):
-            lines.append(f"  fill: @{symbolizer.fill.variable_name};")
+            lines.append(f"  fill: @{symbolizer.fill.variable};")
         elif getattr(symbolizer, "fill", None):
             lines.extend(self._fill_to_css(symbolizer.fill))
         elif "fill" in explicit:
             lines.append("  fill: null;")
         if isinstance(getattr(symbolizer, "stroke", None), VariableRef):
-            lines.append(f"  stroke: @{symbolizer.stroke.variable_name};")
+            lines.append(f"  stroke: @{symbolizer.stroke.variable};")
         elif getattr(symbolizer, "stroke", None):
             lines.extend(self._stroke_to_css(symbolizer.stroke))
         elif "stroke" in explicit:
@@ -1278,7 +1278,12 @@ class Converter:
             value = value.model_dump(exclude_none=True)
         if not isinstance(value, dict):
             return None
-        if "sysId" in value or "property" in value or "op" in value or "$ref" in value:
+        if (
+            "sysId" in value
+            or "property" in value
+            or "op" in value
+            or "variable" in value
+        ):
             return self._format_selector_expr(value)
         if len(value) == 1 and next(iter(value)) in _UNIT_KEYS:
             return self._format_selector_expr(value)

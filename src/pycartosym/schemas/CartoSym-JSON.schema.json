@@ -386,7 +386,7 @@
         { "required": [ "op" ] },
         { "required": [ "property" ] },
         { "required": [ "sysId" ] },
-        { "required": [ "$ref" ] }
+        { "required": [ "variable" ] }
       ]
     },
     "image": {
@@ -1692,11 +1692,11 @@
       }
     },
     "variableRef": {
-      "$comment": "A variable, as a JSON Pointer to the $variables of this style or of an included one (clause 16, /req/variables/expression). The member is matched by patternProperties so that tools resolving JSON references do not take it for one in this schema.",
+      "$comment": "A variable, referenced by its name (/req/json/variables). It has a single value, whichever style sheet defines it (/req/variables/definition).",
       "type": "object",
-      "required": [ "$ref" ],
-      "patternProperties": {
-        "^\\$ref$": { "type": "string", "pattern": "^[^#]*#/\\$variables/[^/]+$" }
+      "required": [ "variable" ],
+      "properties": {
+        "variable": { "type": "string" }
       }
     },
     "casei": {

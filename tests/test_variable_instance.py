@@ -27,7 +27,7 @@ CSS = """@farbeUmriss = #232323;
 
 
 def _ref(name: str) -> dict:
-    return {"$ref": f"#/$variables/{name}"}
+    return {"variable": name}
 
 
 def test_read_from_cartosym_css():

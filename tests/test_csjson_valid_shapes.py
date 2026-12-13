@@ -55,10 +55,7 @@ def test_variable_reference_into_an_included_file():
     style = Style.from_dict(
         {"stylingRules": [{"symbolizer": {"stroke": {"width": ref}}}]}
     )
-    assert (
-        style.model_dump(by_alias=True, exclude_none=True)["stylingRules"][0][
-            "symbolizer"
-        ]["stroke"]["width"]
-        == ref
-    )
+    assert style.model_dump(by_alias=True, exclude_none=True)["stylingRules"][0][
+        "symbolizer"
+    ]["stroke"]["width"] == {"variable": "w"}
     assert "width: @w" in Converter().style_to_cscss(style)
