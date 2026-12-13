@@ -6,7 +6,7 @@ Based on the JSON Schema definitions for style, stylingRule, and metadata.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -127,6 +127,30 @@ class StylingRule(BaseCartoSymModel, CommentMixin):
         return self
 
 
+class VariableOption(BaseCartoSymModel):
+    """One of the values a control offers for a variable."""
+
+    value: Any = Field(description="Value of the variable")
+    title: str | None = Field(None, description="Title of the option")
+
+
+class VariableControl(BaseCartoSymModel, CommentMixin):
+    """The control an application can offer to override a variable.
+
+    It does not set the value of the variable and plays no part in portrayal.
+    """
+
+    title: str | None = Field(None, description="Title of the control")
+    description: str | None = Field(None, description="What the variable changes")
+    minimum: float | int | None = None
+    maximum: float | int | None = None
+    step: float | int | None = Field(None, gt=0)
+    options: list[VariableOption] | None = None
+    override: Literal["user", "application"] | None = Field(
+        None, description="Whom an override is meant for (a hint)"
+    )
+
+
 class Style(BaseCartoSymModel, CommentMixin):
     """Root CartoSym style definition."""
 
@@ -141,6 +165,11 @@ class Style(BaseCartoSymModel, CommentMixin):
         None,
         alias="$variables",
         description="Style variables: name -> value (a literal or an expression)",
+    )
+    variable_controls: dict[str, VariableControl] | None = Field(
+        None,
+        alias="$variableControls",
+        description="Controls to override variables: variable name -> control",
     )
 
     @model_validator(mode="before")
@@ -193,7 +222,8 @@ class Style(BaseCartoSymModel, CommentMixin):
         """Return a copy with every reference to a variable replaced by its value.
 
         For consumers (renderers, SLD, MapLibre) that have no notion of
-        variables. The copy has no ``$variables``.
+        variables. The copy has no ``$variables``
+        nor ``$variableControls``.
         """
         if not self.variables:
             return self
@@ -211,6 +241,7 @@ class Style(BaseCartoSymModel, CommentMixin):
 
         data = _resolve(self.model_dump(exclude_none=True))
         data.pop("$variables", None)
+        data.pop("$variableControls", None)
         return type(self).model_validate(data)
 
 

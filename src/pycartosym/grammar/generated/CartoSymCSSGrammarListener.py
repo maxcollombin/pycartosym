@@ -35,6 +35,15 @@ class CartoSymCSSGrammarListener(ParseTreeListener):
         pass
 
 
+    # Enter a parse tree produced by CartoSymCSSGrammar#variableControl.
+    def enterVariableControl(self, ctx:CartoSymCSSGrammar.VariableControlContext):
+        pass
+
+    # Exit a parse tree produced by CartoSymCSSGrammar#variableControl.
+    def exitVariableControl(self, ctx:CartoSymCSSGrammar.VariableControlContext):
+        pass
+
+
     # Enter a parse tree produced by CartoSymCSSGrammar#metadata.
     def enterMetadata(self, ctx:CartoSymCSSGrammar.MetadataContext):
         pass

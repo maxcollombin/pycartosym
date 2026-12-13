@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 from .cql2.to_json import split_on_comparison_operator
 from .cql2.to_text import quote_string
 from .models import Style
+from .models.styles import VariableControl
 from .models.symbolizers import Fill, Stroke, indexed_element_updates
 from .models.types import UnitType, WebColorName, cscss_unit, json_unit
 from .models.value_expressions import VariableRef
@@ -229,6 +230,10 @@ class Converter:
             for name, value in style.variables.items():
                 lines.append(f"@{name} = {self._format_variable_value(value)};")
             lines.append("")  # Empty line after variable declarations
+        if style.variable_controls:
+            for name, control in style.variable_controls.items():
+                lines.extend(self._variable_control_to_css(name, control))
+            lines.append("")
 
         # Add only top-level rules; nested rules are emitted only within their parent
         for rule in style.styling_rules:
@@ -236,6 +241,28 @@ class Converter:
             lines.append("")  # Empty line between rules
 
         return "\n".join(lines).strip()
+
+    def _variable_control_to_css(
+        self, name: str, control: VariableControl
+    ) -> list[str]:
+        """The ``@name { ... };`` block of a variable control."""
+        members = []
+        for key in ("title", "description", "minimum", "maximum", "step"):
+            value = getattr(control, key)
+            if value is not None:
+                members.append(f"{key}: {self._format_variable_value(value)}")
+        if control.options is not None:
+            options = []
+            for option in control.options:
+                parts = [f"value: {self._format_variable_value(option.value)}"]
+                if option.title is not None:
+                    parts.append(f"title: {quote_string(option.title)}")
+                options.append("{ " + "; ".join(parts) + " }")
+            members.append(f"options: [ {', '.join(options)} ]")
+        if control.override is not None:
+            members.append(f"override: {control.override}")
+        lines = self._comment_lines(control.comment) if control.comment else []
+        return [*lines, f"@{name} {{ {'; '.join(members)} }};"]
 
     def _format_variable_value(self, value: Any) -> str:
         """Format a ``Variable.value`` for a ``@name = value;`` declaration.
@@ -247,6 +274,12 @@ class Converter:
         """
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return str(value)
+        if (
+            isinstance(value, dict)
+            and len(value) == 1
+            and value.keys() <= set(_UNIT_KEYS)
+        ):
+            return self._format_selector_expr(value)  # `3 px`
         if isinstance(value, dict) and not value.keys() & _EXPRESSION_KEYS:
             return self._format_instance_variable(value)
         if isinstance(value, dict):  # an expression: `3 px`, `@a * 2`...

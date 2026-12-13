@@ -31,7 +31,11 @@
             "type": "array",
             "items": { "$ref": "#/$defs/stylingRule" }
          },
-         "$variables": { "type": "object" }
+         "$variables": { "type": "object" },
+         "$variableControls": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/$defs/variableControl" }
+         }
       }
     },
     "stylingRule": {
@@ -1689,6 +1693,30 @@
       "required": [ "property" ],
       "properties": {
         "property": { "type": "string" }
+      }
+    },
+    "variableControl": {
+      "$comment": "The control an application can offer to override a variable (/req/json/variable-controls).",
+      "type": "object",
+      "properties": {
+        "$comment": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "step": { "type": "number", "exclusiveMinimum": 0 },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [ "value" ],
+            "properties": {
+              "value": true,
+              "title": { "type": "string" }
+            }
+          }
+        },
+        "override": { "enum": [ "user", "application" ] }
       }
     },
     "variableRef": {
