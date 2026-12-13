@@ -534,10 +534,10 @@ def _drawings(
 ) -> list[dict[str, Any]]:
     """What is drawn in a pass and a scale: selectors with their symbolizers.
 
-    The rules are walked together; when they give more combinations than are
-    drawn, each part of the symbolizer (fill, stroke, marker, label) is walked on
-    its own, which is the same drawing with fewer combinations when the rules
-    set different parts.
+    The rules are walked together. When they give many drawings, or more
+    combinations than are drawn, each part of the symbolizer (fill, stroke,
+    marker, label) is walked on its own: the rules that set different parts then
+    add up their drawings instead of multiplying them.
     """
 
     def collect(states: list[_PassState]) -> list[dict[str, Any]]:
@@ -550,10 +550,14 @@ def _drawings(
             and (feat == 0 or state.tests & 2)
         ]
 
+    together: list[dict[str, Any]] | None = None
     try:
-        return collect(_walk(walk, [], {}, strict=True))
+        together = collect(_walk(walk, [], {}, strict=True))
     except _TooManyStates:
         pass
+    parts = {part for step in walk for part in _PARTS if part in step[2]}
+    if together is not None and (len(together) <= _MAX_TOGETHER or len(parts) < 2):
+        return together
     out: list[dict[str, Any]] = []
     for part in _PARTS:
         steps = []
@@ -898,6 +902,8 @@ def _tests_pass(expr: Any) -> bool:
 
 
 _MAX_PASS_STATES = 512
+# drawings above which the parts of the symbolizer are drawn on their own
+_MAX_TOGETHER = 32
 
 
 def _atoms(selector: Any) -> list[Any]:
@@ -1239,10 +1245,37 @@ def _group(states: list[_PassState], selector: Any, n_applied: int) -> list[_Pas
     return out
 
 
+def _all(atoms: list[Any]) -> Any | None:
+    selector: Any = None
+    for atom in atoms:
+        selector = _and(selector, atom)
+    return selector
+
+
 def _or(a: Any | None, b: Any | None) -> Any | None:
+    """*a* or *b*, without the conditions that make no difference.
+
+    What the two have in common is taken out, and nothing is left of the rest
+    when one side holds no other condition (``x or (x and y)``) or the two are
+    opposite (``y or not y``). The states of a walk are joined this way: a rule
+    that does not change a drawing would otherwise stay in its selector, which
+    doubles in length with each such rule.
+    """
     if a is None or b is None:
         return None
-    return {"op": "or", "args": [a, b]}
+    first, second = _atoms(a), _atoms(b)
+    common = [atom for atom in first if atom in second]
+    rest_a = [atom for atom in first if atom not in common]
+    rest_b = [atom for atom in second if atom not in common]
+    shared = _all(common)
+    if not rest_a or not rest_b:
+        return shared
+    if len(rest_a) == len(rest_b) == 1 and (
+        rest_a[0] == {"op": "not", "args": [rest_b[0]]}
+        or rest_b[0] == {"op": "not", "args": [rest_a[0]]}
+    ):
+        return shared
+    return _and(shared, {"op": "or", "args": [_all(rest_a), _all(rest_b)]})
 
 
 def _data_layer_ids(expr: Any) -> set[Any]:
