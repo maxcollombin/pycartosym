@@ -17,11 +17,14 @@ from __future__ import annotations
 import json
 import logging
 from collections import OrderedDict
+from collections.abc import Mapping
+from typing import Any
 
 from lxml import etree
 
 from ...models.styles import Style, StylingRule
-from .._cascade import absorb_root_rules, flatten_cascade_rules
+from .._cascade import absorb_root_rules, flatten_cascade_rules, has_pass_formula
+from .._schema import property_domains
 from ..base import CodecWriter
 from ._conditional import split_conditionals
 from ._dialect import SE_1_1_0, SldDialect
@@ -64,16 +67,24 @@ class SldWriter(CodecWriter):
         """Bind the writer to an SLD/SE dialect (SE 1.1.0 by default)."""
         self.d = dialect
 
-    def write(self, style: Style) -> str:
-        """Serialise a Style model to an SLD/SE XML string."""
+    def write(self, style: Style, *, schema: Mapping[str, Any] | None = None) -> str:
+        """Serialise a Style model to an SLD/SE XML string.
+
+        Args:
+            style: The style to write.
+            schema: Schema of the features, which bounds a pass computed from a
+                property; values outside it are not drawn.
+        """
         # SLD has no variables: write each reference as its value.
-        root = self._build_sld(style.resolve_variables())
+        root = self._build_sld(style.resolve_variables(), property_domains(schema))
         xml: bytes = etree.tostring(
             root, pretty_print=True, xml_declaration=True, encoding="UTF-8"
         )
         return xml.decode("utf-8")
 
-    def _build_sld(self, style: Style) -> etree._Element:
+    def _build_sld(
+        self, style: Style, domains: Mapping[str, list[Any]]
+    ) -> etree._Element:
         root = self.d.wrap("StyledLayerDescriptor")
         root.set("version", self.d.version)
         named_layer = self.d.wrap("NamedLayer", parent=root)
@@ -82,10 +93,12 @@ class SldWriter(CodecWriter):
         # synthesised from the style title (write-only; the reader ignores it).
         title = getattr(style.metadata, "title", None) if style.metadata else None
         self.d.el("Name", parent=named_layer, text=title or "CartoSym Style")
-        named_layer.append(self._build_user_style(style))
+        named_layer.append(self._build_user_style(style, domains))
         return root
 
-    def _build_user_style(self, style: Style) -> etree._Element:
+    def _build_user_style(
+        self, style: Style, domains: Mapping[str, list[Any]]
+    ) -> etree._Element:
         user_style = self.d.wrap("UserStyle")
 
         metadata = style.metadata
@@ -122,11 +135,14 @@ class SldWriter(CodecWriter):
         # meaning.
         rule_dicts = [r.to_dict() for r in style.styling_rules]
         absorbed = absorb_root_rules(rule_dicts, keep=True)
-        if absorbed is not rule_dicts or any(
-            r.nested_rules for r in style.styling_rules
+        if (
+            absorbed is not rule_dicts
+            or any(r.nested_rules for r in style.styling_rules)
+            or (domains and has_pass_formula(absorbed))
         ):
             flat_rules = [
-                StylingRule.from_dict(d) for d in flatten_cascade_rules(absorbed)
+                StylingRule.from_dict(d)
+                for d in flatten_cascade_rules(absorbed, domains=domains)
             ]
         else:
             flat_rules = list(style.styling_rules)

@@ -70,6 +70,10 @@ cartosym styles/*.cscss -t csjson -o out/
 # SLD/SE or MapLibre input before converting it, and the output
 cartosym validate <file> [<file> ...]
 
+# SLD/SE or MapLibre: the schema of the features (a JSON Schema) gives the
+# values of a property a pass is computed from (viz.pass = 2 * level + 1)
+cartosym <input-file> -t maplibre --schema <schema.json>
+
 # Fail (exit status 6) when the conversion drops or cannot convert something;
 # the warnings say what, and the output is still written
 cartosym <input-file> -o <output-file> --strict
