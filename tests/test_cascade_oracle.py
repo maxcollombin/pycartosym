@@ -199,6 +199,36 @@ def test_flattened_cascade_draws_each_feature_as_the_rules_resolve_it(seed):
         )
 
 
+@pytest.mark.parametrize("seed", range(1000))
+def test_parts_drawn_on_their_own_draw_the_same(seed, monkeypatch):
+    monkeypatch.setattr(cascade, "_MAX_TOGETHER", 0)
+    rules = _generate(seed)
+    flat = flatten_cascade_rules(rules, domains={"level": _LEVEL})
+    for feature, context in _FEATURES:
+        expected = _reference(rules, feature, context)
+        assert _flattened(flat, feature, context) == expected, (feature, context)
+
+
+def test_many_independent_rules_give_short_selectors():
+    """A rule that does not change a drawing is not left in its selector."""
+    rules = []
+    for i in range(5):
+        for prop, part, value in (
+            ("a", "stroke", {"color": f"#0000{i}{i}"}),
+            ("b", "stroke", {"width": {"px": i + 2}}),
+            ("c", "fill", {"opacity": i / 10}),
+        ):
+            rules.append(
+                {
+                    "selector": {"op": "=", "args": [{"property": f"{prop}{i}"}, 1]},
+                    "symbolizer": {part: value},
+                }
+            )
+    flat = flatten_cascade_rules([{"nestedRules": rules}])
+    assert len(flat) < 50
+    assert len(str(flat)) < 100_000
+
+
 def test_rules_that_set_different_parts_do_not_multiply_their_combinations(
     monkeypatch,
 ):
