@@ -96,7 +96,7 @@ from ...models.value_expressions import (
     PropertyRef,
     SystemIdentifier,
 )
-from .._cascade import absorb_root_rules, flatten_cascade_rules
+from .._cascade import absorb_root_rules, flatten_cascade_rules, pixels
 from .._selector import extract_feature_type_name, extract_visualization_pass
 from ..base import CodecWriter
 from . import _raster
@@ -820,7 +820,9 @@ def _symbol_layer(layer_id: str, text_el: Any, image_el: Any) -> dict[str, Any]:
     }
 
 
-def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
+def _flatten_rules(
+    styling_rules: list[StylingRule], cases: dict[str, Any]
+) -> list[StylingRule]:
     """Flatten CartoSym nested-rule cascades into independent rules.
 
     MapLibre's ``layers`` is a flat list — unlike ``StylingRule``, it has
@@ -858,7 +860,7 @@ def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
         # A rule identified only by its layer shorthand (``Roads { ... }``)
         # has no ``name``: its layer id is the ``dataLayer.id`` it selects.
         top_level = True
-        for flat in flatten_cascade_rules(rule_dicts, only=position):
+        for flat in flatten_cascade_rules(rule_dicts, only=position, by_property=True):
             name = flat.get("name")
             if top_level and not name:
                 name = extract_feature_type_name(flat.get("selector"))[0]
@@ -869,6 +871,9 @@ def _flatten_rules(styling_rules: list[StylingRule]) -> list[StylingRule]:
             elif current_name is not None:
                 counter += 1
                 flat["name"] = f"{current_name}-{counter}"
+            own_cases = flat.pop("cases", None)
+            if own_cases:
+                cases[str(flat.get("name"))] = own_cases
             out.append(StylingRule.from_dict(flat))
     return out
 
@@ -1343,6 +1348,27 @@ def _combine_stepped_rules(group: list[Any]) -> list[dict[str, Any]] | None:
     return [combined]
 
 
+def _apply_cases(layers: list[dict[str, Any]], cases: dict[str, Any]) -> None:
+    """Make the paint properties of *layers* depend on the data, as *cases* say."""
+    for part, properties in cases.items():
+        kind = "line" if part == "stroke" else "fill"
+        for layer in layers:
+            if layer["type"] != kind:
+                continue
+            for prop, pairs in properties.items():
+                if not pairs:
+                    continue  # one value, already written
+                key = f"{kind}-{prop}"
+                expression: list[Any] = ["case"]
+                for selector, value in pairs:
+                    expression.append(selector_to_filter(selector))
+                    if prop == "width":
+                        value = pixels(value)
+                    expression.append(_literal(value, key))
+                expression.append(layer["paint"][key])
+                layer["paint"][key] = expression
+
+
 class MaplibreWriter(CodecWriter):
     """Serialise a :class:`Style` as a MapLibre GL style ``dict``."""
 
@@ -1358,16 +1384,21 @@ class MaplibreWriter(CodecWriter):
                 "Style.$include has no MapLibre mapping in this codec"
             )
         style = style.resolve_variables()  # MapLibre has no variables
-        rules = _order_by_viz_pass(_flatten_rules(style.styling_rules))
+        cases: dict[str, Any] = {}
+        rules = _order_by_viz_pass(_flatten_rules(style.styling_rules, cases))
         layers: list[dict[str, Any]] = []
         for group in _group_stepped_rules(rules):
-            combined = _combine_stepped_rules(group) if len(group) > 1 else None
+            combined = None
+            if len(group) > 1 and not any(rule.name in cases for rule in group):
+                combined = _combine_stepped_rules(group)
             if combined is not None:
                 layers.extend(combined)
                 continue
             for rule in group:
                 if not _is_empty_of_paint(rule):
-                    layers.extend(_rule_to_layers(rule))
+                    drawn = _rule_to_layers(rule)
+                    _apply_cases(drawn, cases.get(rule.name, {}))
+                    layers.extend(drawn)
         sources: dict[str, Any] = {}
         # A `background` layer has no `source` — only declare a synthetic
         # source when a layer actually references it.
