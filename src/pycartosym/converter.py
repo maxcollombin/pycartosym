@@ -726,8 +726,10 @@ class Converter:
             else ""
         )
         if placement is not None:
-            at = ", ".join(getattr(placement, "at", None) or [])
-            placement_text = f"placement: {{{f'at: [ {at} ]' if at else ''}}}"
+            at = getattr(placement, "at", None)
+            # `at: []` (drawn nowhere) differs from no `at` (drawn at the points).
+            at_text = f"at: [ {', '.join(at)} ]" if at is not None else ""
+            placement_text = f"placement: {{{at_text}}}"
         else:
             placement_text = ""
         if not elements:

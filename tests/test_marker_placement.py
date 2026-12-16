@@ -60,3 +60,11 @@ def test_a_marker_placement_in_cs_json_is_accepted():
         ]
     }
     assert "interior" in Converter().csjson_to_cscss(data)
+
+
+def test_an_empty_marker_at_list_survives_a_round_trip():
+    converter = Converter()
+    source = f"Roads {{ marker: {{ {_DOT}; placement: {{ at: [ ] }} }}; }}"
+    data = converter.cscss_to_csjson(source)
+    assert data["stylingRules"][0]["symbolizer"]["marker"]["placement"] == {"at": []}
+    assert converter.cscss_to_csjson(converter.csjson_to_cscss(data)) == data
