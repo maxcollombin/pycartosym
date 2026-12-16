@@ -286,6 +286,18 @@ class MarkerPlacement(BaseCartoSymModel):
         ),
     )
 
+    @model_serializer(mode="wrap")
+    def _keep_explicit_null(self, handler: Any) -> dict[str, Any]:
+        """Keep an explicit ``at: null``, which places the marker nowhere.
+
+        ``exclude_none=True`` drops it, but an absent ``at`` draws the marker at
+        the points; ``model_fields_set`` tells the two apart.
+        """
+        data: dict[str, Any] = handler(self)
+        if "at" in self.model_fields_set and self.at is None:
+            data["at"] = None
+        return data
+
 
 class Marker(BaseCartoSymModel):
     """Marker symbolizer for points.

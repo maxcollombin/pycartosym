@@ -728,7 +728,12 @@ class Converter:
         if placement is not None:
             at = getattr(placement, "at", None)
             # `at: []` (drawn nowhere) differs from no `at` (drawn at the points).
-            at_text = f"at: [ {', '.join(at)} ]" if at is not None else ""
+            if at is not None:
+                at_text = f"at: [ {', '.join(at)} ]"
+            elif "at" in getattr(placement, "model_fields_set", set()):
+                at_text = "at: null"
+            else:
+                at_text = ""
             placement_text = f"placement: {{{at_text}}}"
         else:
             placement_text = ""

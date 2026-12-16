@@ -668,8 +668,7 @@
           "properties":
           {
              "at": {
-                "type": "array",
-                "minItems": 1,
+                "type": [ "array", "null" ],
                 "items": { "enum": [ "points", "vertices", "interior", "first", "last", "centroids" ] }
              }
           }
