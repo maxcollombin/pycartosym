@@ -1,0 +1,1 @@
+A marker whose `placement.at` is `null` is read from CartoSym-CSS as `null` (it was the name "null") and kept in both directions; the bundled schema accepts `null` and an empty list, which place the marker nowhere.

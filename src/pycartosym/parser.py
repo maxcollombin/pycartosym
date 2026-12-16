@@ -337,6 +337,9 @@ def _marker_placement(raw: dict | None) -> dict | None:
     at = raw.get("at")
     if at is not None:
         names = at.strip()
+        if _NULL_VALUE_RE.fullmatch(names):
+            placement["at"] = None  # placed nowhere, unlike an absent ``at``
+            return placement
         if names.startswith("[") and names.endswith("]"):
             names = names[1:-1]
         placement["at"] = [name.strip() for name in names.split(",") if name.strip()]

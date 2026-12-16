@@ -68,3 +68,30 @@ def test_an_empty_marker_at_list_survives_a_round_trip():
     data = converter.cscss_to_csjson(source)
     assert data["stylingRules"][0]["symbolizer"]["marker"]["placement"] == {"at": []}
     assert converter.cscss_to_csjson(converter.csjson_to_cscss(data)) == data
+
+
+@pytest.mark.parametrize("at", ["[ ]", "null"])
+def test_a_marker_placed_nowhere_is_valid_and_round_trips(at):
+    converter = Converter()
+    source = f"Roads {{ marker: {{ {_DOT}; placement: {{ at: {at} }} }}; }}"
+    data = converter.cscss_to_csjson(source)
+    placement = data["stylingRules"][0]["symbolizer"]["marker"]["placement"]
+    assert placement == {"at": [] if at == "[ ]" else None}
+    assert Draft202012Validator(_SCHEMA).is_valid(data)
+    assert converter.cscss_to_csjson(converter.csjson_to_cscss(data)) == data
+
+
+def test_a_marker_at_null_in_cs_json_is_written_as_null():
+    data = {
+        "stylingRules": [
+            {
+                "symbolizer": {
+                    "marker": {
+                        "elements": [{"type": "Dot", "size": {"px": 4}}],
+                        "placement": {"at": None},
+                    }
+                }
+            }
+        ]
+    }
+    assert "at: null" in Converter().csjson_to_cscss(data)
