@@ -58,3 +58,21 @@ def test_a_font_survives_a_round_trip(name):
     converter = Converter()
     data = converter.cscss_to_csjson(source)
     assert converter.cscss_to_csjson(converter.csjson_to_cscss(data)) == data
+
+
+@pytest.mark.parametrize(
+    "size", ["2", "2 px", "viz.sd > 1000 ? 1 : 2"], ids=["number", "px", "expression"]
+)
+def test_a_label_font_outline_takes_size_and_opacity(size):
+    """``label.font`` is validated by the model, unlike a ``Text`` element's font."""
+    source = (
+        "{ label: { font: { outline: "
+        f"{{ size: {size}; opacity: 0.5; color: white }} }} }}; }}"
+    )
+    converter = Converter()
+    data = converter.cscss_to_csjson(source)
+    outline = _symbolizer(data)["label"]["font"]["outline"]
+    assert sorted(outline) == ["color", "opacity", "size"]
+    assert outline["opacity"] == 0.5
+    assert Draft202012Validator(_SCHEMA).is_valid(data)
+    assert converter.cscss_to_csjson(converter.csjson_to_cscss(data)) == data
