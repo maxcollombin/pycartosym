@@ -924,6 +924,8 @@ class Converter:
                 for ok, ov in v.items():
                     if ok == "color":
                         ovf = self._format_color(ov)
+                    elif ok == "size":
+                        ovf = self._format_unit_value(ov)
                     elif isinstance(ov, bool):
                         ovf = str(ov).lower()
                     else:

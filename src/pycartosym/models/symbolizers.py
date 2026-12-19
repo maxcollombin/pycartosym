@@ -459,7 +459,10 @@ class FontOutline(BaseCartoSymModel):
     """Font outline styling."""
 
     color: FlexibleColor | None = Field(None, description="Outline color")
-    width: UnitValue | str | float | None = Field(None, description="Outline width")
+    size: FlexibleSize | None = Field(None, description="Outline size")
+    opacity: FlexibleOpacity | None = Field(None, description="Outline opacity")
+
+    validate_size = field_validator("size", mode="before")(_validate_flexible_unit)
 
 
 class TextAlignment(BaseCartoSymModel):
